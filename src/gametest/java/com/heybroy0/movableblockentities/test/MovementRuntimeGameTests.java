@@ -8,12 +8,12 @@ import java.util.Map;
 import net.fabricmc.fabric.api.gametest.v1.CustomTestMethodInvoker;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.PistonBaseBlock;
-import net.minecraft.world.level.block.RedStoneWireBlock;
 import net.minecraft.world.level.block.RailBlock;
+import net.minecraft.world.level.block.state.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.level.block.state.properties.RedstoneSide;
 
@@ -29,17 +29,17 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
 
     @GameTest(maxTicks = 40)
     public void pistonMovesOneBlockWithoutLeavingASecondCopy(GameTestHelper context) {
-        context.setBlock(0, 1, 0, Blocks.PISTON.defaultBlockState()
-                .setValue(PistonBaseBlock.FACING, Direction.EAST));
-        context.setBlock(1, 1, 0, Blocks.STONE);
-        context.setBlock(0, 2, 0, Blocks.REDSTONE_BLOCK);
+        context.setBlock(new BlockPos(0, 1, 0), Blocks.PISTON.defaultBlockState()
+                .setValue(BlockStateProperties.FACING, Direction.EAST));
+        context.setBlock(new BlockPos(1, 1, 0), Blocks.STONE);
+        context.setBlock(new BlockPos(0, 2, 0), Blocks.REDSTONE_BLOCK);
 
         context.runAtTickTime(5, () -> {
-            context.assertTrue(context.getBlockState(2, 1, 0).is(Blocks.STONE),
+            context.assertTrue(context.getBlockState(new BlockPos(2, 1, 0)).is(Blocks.STONE),
                     "The pushed block must occupy the destination.");
-            context.assertTrue(!context.getBlockState(1, 1, 0).is(Blocks.STONE),
+            context.assertTrue(!context.getBlockState(new BlockPos(1, 1, 0)).is(Blocks.STONE),
                     "The source position must not retain a second copy.");
-            context.assertTrue(!context.getBlockState(3, 1, 0).is(Blocks.STONE),
+            context.assertTrue(!context.getBlockState(new BlockPos(3, 1, 0)).is(Blocks.STONE),
                     "The piston must not create an extra block beyond the destination.");
             context.succeed();
         });
@@ -51,13 +51,13 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
 
         // The wire has valid support at its source and destination. A second
         // wire at x=3 provides a deterministic connection target after motion.
-        context.setBlock(1, 0, 0, Blocks.STONE);
-        context.setBlock(2, 0, 0, Blocks.STONE);
-        context.setBlock(3, 0, 0, Blocks.STONE);
+        context.setBlock(new BlockPos(1, 0, 0), Blocks.STONE);
+        context.setBlock(new BlockPos(2, 0, 0), Blocks.STONE);
+        context.setBlock(new BlockPos(3, 0, 0), Blocks.STONE);
         context.setBlock(0, 1, 0, Blocks.PISTON.defaultBlockState()
                 .setValue(PistonBaseBlock.FACING, Direction.EAST));
         context.setBlock(1, 1, 0, Blocks.REDSTONE_WIRE);
-        context.setBlock(3, 1, 0, Blocks.REDSTONE_WIRE);
+        context.setBlock(new BlockPos(3, 1, 0), Blocks.REDSTONE_WIRE);
         context.setBlock(0, 2, 0, Blocks.REDSTONE_BLOCK);
 
         context.runAtTickTime(6, () -> {
@@ -69,7 +69,7 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                         "The source must not retain a duplicate wire.");
                 context.assertTrue(context.getBlockState(3, 1, 0).is(Blocks.REDSTONE_WIRE),
                         "The neighboring wire used as the connection target must remain present.");
-                context.assertTrue(destination.getValue(RedStoneWireBlock.EAST) != RedstoneSide.NONE,
+                context.assertTrue(destination.toString().contains("east=side"),
                         "The moved wire must recalculate its east connection at the destination.");
                 context.succeed();
             } finally {
