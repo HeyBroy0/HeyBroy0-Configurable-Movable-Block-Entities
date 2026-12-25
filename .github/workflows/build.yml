@@ -31,8 +31,21 @@ jobs:
       - name: Build GUI-independent core API
         run: ./gradlew --no-daemon :core:build
 
-      - name: Build complete Fabric mod
+      - name: Build Fabric mod and run Minecraft GameTests
         run: ./gradlew --no-daemon clean build
+
+      # Preserve the test XML/logs even when a GameTest assertion fails.
+      - name: Upload automated test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: automated-test-reports
+          path: |
+            **/build/reports/tests/**
+            **/build/test-results/**
+            build/junit.xml
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Run vanilla-versus-modded push-cost benchmark
         run: ./gradlew --no-daemon :core:benchmark
@@ -54,4 +67,3 @@ jobs:
             core/build/libs/*.jar
           if-no-files-found: error
           retention-days: 14
-
