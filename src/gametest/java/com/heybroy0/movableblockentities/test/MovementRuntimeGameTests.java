@@ -46,8 +46,7 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
     @GameTest(maxTicks = 50)
     public void configuredMovableWireIsPushedAndReconnects(GameTestHelper context) {
         configureMovableBlock(REDSTONE_WIRE_ID);
-        try {
-            context.setBlock(new BlockPos(1, 0, 2), Blocks.STONE);
+        context.setBlock(new BlockPos(1, 0, 2), Blocks.STONE);
             context.setBlock(new BlockPos(1, 0, 1), Blocks.STONE);
             context.setBlock(new BlockPos(1, 0, 0), Blocks.STONE);
             context.setBlock(PISTON_POS, Blocks.PISTON);
@@ -55,7 +54,8 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
             context.setBlock(NEIGHBOR_POS, Blocks.REDSTONE_WIRE);
             context.setBlock(new BlockPos(1, 2, 3), Blocks.REDSTONE_BLOCK);
 
-            context.runAtTickTime(6, () -> {
+        context.runAtTickTime(6, () -> {
+            try {
                 var destination = context.getBlockState(DESTINATION_POS);
                 context.assertTrue(destination.is(Blocks.REDSTONE_WIRE),
                         "Configured movable redstone wire must reach the destination.");
@@ -66,17 +66,16 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                 context.assertTrue(destination.toString().contains("north=side"),
                         "The moved wire must recalculate its north connection at the destination.");
                 context.succeed();
-            });
-        } finally {
-            clearRuntimeConfig();
-        }
+            } finally {
+                clearRuntimeConfig();
+            }
+        });
     }
 
     @GameTest(maxTicks = 50)
     public void configuredMovableRailRecalculatesItsConnection(GameTestHelper context) {
         configureMovableBlock(RAIL_ID);
-        try {
-            context.setBlock(new BlockPos(1, 0, 2), Blocks.STONE);
+        context.setBlock(new BlockPos(1, 0, 2), Blocks.STONE);
             context.setBlock(new BlockPos(1, 0, 1), Blocks.STONE);
             context.setBlock(new BlockPos(1, 0, 0), Blocks.STONE);
             context.setBlock(PISTON_POS, Blocks.PISTON);
@@ -84,7 +83,8 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
             context.setBlock(NEIGHBOR_POS, Blocks.RAIL);
             context.setBlock(new BlockPos(1, 2, 3), Blocks.REDSTONE_BLOCK);
 
-            context.runAtTickTime(6, () -> {
+        context.runAtTickTime(6, () -> {
+            try {
                 var movedRail = context.getBlockState(DESTINATION_POS);
                 context.assertTrue(movedRail.is(Blocks.RAIL),
                         "Configured movable rail must reach the destination.");
@@ -95,10 +95,10 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                 context.assertTrue(movedRail.getValue(RailBlock.SHAPE) == RailShape.NORTH_SOUTH,
                         "The moved rail must recalculate its north-south connection.");
                 context.succeed();
-            });
-        } finally {
-            clearRuntimeConfig();
-        }
+            } finally {
+                clearRuntimeConfig();
+            }
+        });
     }
 
     private static void configureMovableBlock(String blockId) {
