@@ -9,6 +9,9 @@ import net.fabricmc.fabric.api.gametest.v1.CustomTestMethodInvoker;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.item.Items;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RailBlock;
@@ -94,6 +97,68 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                         "The neighboring rail must remain present.");
                 context.assertTrue(movedRail.getValue(RailBlock.SHAPE) == RailShape.NORTH_SOUTH,
                         "The moved rail must recalculate its north-south connection.");
+                context.succeed();
+            } finally {
+                clearRuntimeConfig();
+            }
+        });
+    }
+
+    @GameTest(maxTicks = 60)
+    public void adjacentPistonGroupsDoNotDropRailsBeforeSlimeSupportLands(GameTestHelper context) {
+        configureMovableBlock(RAIL_ID);
+
+        BlockPos firstPiston = new BlockPos(1, 1, 3);
+        BlockPos secondPiston = new BlockPos(4, 1, 3);
+        BlockPos firstSlimeSource = new BlockPos(1, 1, 2);
+        BlockPos secondSlimeSource = new BlockPos(4, 1, 2);
+        BlockPos firstRailSource = new BlockPos(1, 2, 2);
+        BlockPos secondRailSource = new BlockPos(4, 2, 2);
+        BlockPos firstSlimeDestination = new BlockPos(1, 1, 1);
+        BlockPos secondSlimeDestination = new BlockPos(4, 1, 1);
+        BlockPos firstRailDestination = new BlockPos(1, 2, 1);
+        BlockPos secondRailDestination = new BlockPos(4, 2, 1);
+
+        for (int x : new int[]{1, 4}) {
+            context.setBlock(new BlockPos(x, 0, 1), Blocks.STONE);
+            context.setBlock(new BlockPos(x, 0, 2), Blocks.STONE);
+            context.setBlock(new BlockPos(x, 0, 3), Blocks.STONE);
+        }
+        context.setBlock(firstPiston, Blocks.PISTON);
+        context.setBlock(secondPiston, Blocks.PISTON);
+        context.setBlock(firstSlimeSource, Blocks.SLIME_BLOCK);
+        context.setBlock(secondSlimeSource, Blocks.SLIME_BLOCK);
+        context.setBlock(firstRailSource, Blocks.RAIL);
+        context.setBlock(secondRailSource, Blocks.RAIL);
+        context.setBlock(new BlockPos(1, 2, 3), Blocks.REDSTONE_BLOCK);
+
+        // Trigger the second, spatially separate piston one tick later so the
+        // two movement groups overlap while their support-dependent rails land.
+        context.runAtTickTime(1, () ->
+                context.setBlock(new BlockPos(4, 2, 3), Blocks.REDSTONE_BLOCK));
+
+        context.runAtTickTime(12, () -> {
+            try {
+                context.assertTrue(context.getBlockState(firstSlimeDestination).is(Blocks.SLIME_BLOCK),
+                        "The first slime support must reach its destination.");
+                context.assertTrue(context.getBlockState(secondSlimeDestination).is(Blocks.SLIME_BLOCK),
+                        "The second slime support must reach its destination.");
+                context.assertTrue(context.getBlockState(firstRailDestination).is(Blocks.RAIL),
+                        "The first rail must remain at its destination.");
+                context.assertTrue(context.getBlockState(secondRailDestination).is(Blocks.RAIL),
+                        "The second rail must remain at its destination.");
+                context.assertTrue(!context.getBlockState(firstRailSource).is(Blocks.RAIL)
+                                && !context.getBlockState(secondRailSource).is(Blocks.RAIL),
+                        "Neither source may retain a duplicate rail.");
+
+                BlockPos worldOrigin = context.absolutePos(BlockPos.ZERO);
+                AABB testBounds = new AABB(worldOrigin).inflate(8.0);
+                boolean railDropExists = context.getLevel()
+                        .getEntitiesOfClass(ItemEntity.class, testBounds)
+                        .stream()
+                        .anyMatch(item -> item.getItem().is(Items.RAIL));
+                context.assertTrue(!railDropExists,
+                        "Moving the support blocks must not drop duplicate rail items.");
                 context.succeed();
             } finally {
                 clearRuntimeConfig();
