@@ -1,19 +1,17 @@
-blocks set to 'glazed' are no longer pullable or move with sticky to slime blocks, and are still pushable (good)
-Tick Transfer and duplication are creating the schedule-ticks at the destination. Validated works between world close and reopen (good)
-
+blocks set to 'glazed' are not pullable or are moved with slime/honey block, and are still pushable. (good)
+Tick Transfer and duplication create the schedule-ticks at the destination. Works between world close and reopen (good)
 Transfer erases the original scheduled-ticks and duplicate preserves it. (good)
-suppressed update from earlier bug seems fixed. (good)
-
+bug that mistakenly suppressed updates seems fixed. (good)
 Connected multiblocks like shelves, chests, doors, and beds move together (good)
 shelves and chests stopped dragging slime and honey (good)
-Doors and beds with their companions moved in the same push group now survive and survive 0-ticks together, surviving 100 consecutive same tick 0-tick pushes (good)
-blocks that require support like redstone_wire survive and do not duplicate (good)
-
-A block that requires a platform to survive may still survive after all movement is completed (to fix, probably not caused by recent changes since this was first time test) was not fixed by targetted change.
-
-0-ticking fast landing scope restored and no issues found. (good)
+Doors and beds with their companions moved in the same push group now survive even surviving 100 consecutive 0-tick pushes within the same tick (good)
+blocks that require support like redstone_wire survive and do not duplicate as long as their support moves with it (good)
+A block that requires a platform to survive now breaks if it is unsupported at the end of movement. (good)
+0-ticking fast landing scope restored to just multiblocks that require its companion to survive and no issues found. (good)
 Rendering during piston push events look normal for the piston and moving block within and past 64 blocks. (good)
 Joining a world during movement no longer gets stuck at "loading terrain..." (good)
 Ensure all data throughout any procedure or transition is recoverable or saved after closing a world (some tests conducted, looks good)
 
-Detected a slow down of ~2-3x during large Redstone machines, see if we can optimize the code further. Mod causes same slow down even in an all vanilla interaction.
+Parity broken: Updates are different, when setting up a tnt duper with the design in "https://www.youtube.com/watch?v=BFL0PX4ZSXw" I expect everything should work the same except the tnt does not duplicate since the coral fan doesn't break to update it. However with this mod, trying the set up causes the tnt to activate immediately instead of staying budded. This indicates that updates are being changed from vanilla that aren't supposed to, only survival checks should be changed not other update
+
+Detected a large slow down of ~2-3x during large Redstone machines, see if we can optimize the code further. Mod causes same slow down even in an all vanilla interaction but still present. A performance test from the last action was created.
