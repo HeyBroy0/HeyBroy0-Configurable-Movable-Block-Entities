@@ -330,9 +330,10 @@ public final class MovementGroups {
     }
 
     /**
-     * Returns true for the exact moving/landed state at either its original
-     * source or destination. This keeps companion and support checks intact
-     * during source replacement and while the rest of the group is landing.
+     * Returns true for the moved block at either its original source or
+     * destination, even if neighbour-shape updates have changed its state
+     * properties. Support protection is tied to block identity, not a stale
+     * pre-move shape snapshot.
      */
     public static boolean shouldPreserveMovingMember(Level level, BlockPos position, BlockState state) {
         Set<PushMember> candidates = PRESERVED_POSITIONS.get(
@@ -347,7 +348,8 @@ public final class MovementGroups {
         // even while a piston group is active elsewhere in this dimension.
         synchronized (STATE_LOCK) {
             for (PushMember member : candidates) {
-                if (!member.group.completed && member.expectedState.equals(state)
+                if (!member.group.completed
+                        && member.expectedState.getBlock() == state.getBlock()
                         && member.group.members.get(member.identity.sequence()) == member
                         && PRESERVED_POSITIONS.get(new PreservationKey(level.dimension(), position)) == candidates) {
                     return true;
