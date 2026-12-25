@@ -1,13 +1,10 @@
 issues:
 
-blocks set to 'glazed' are still pullable in certain configurations. - to fix, how does minecraft work for glazed terracotta, might we use this?
+blocks set to 'glazed' are still pullable, which means the current implementation attempt is wrong. - It should act like glazed terracotta in vanilla minecraft.
+There are also frozenlib features to implement adhesion correctly.
 
-Tick Transfer and duplication still doesn't seem to work
+Tick Transfer and duplication is not creating the schedule-ticks at the destination. Transfer doesn't erase the original scheduled-ticks. Frozenlib might have something to help.
 
-Connected multiblocks like shelves, chests, doors, and beds do not move together or added to the structure resolver.
+Connected multiblocks like shelves, chests, doors, and beds are now moving together (nice) however shelves and chests seem to be dragging slime and honey with it. There is frozenlib features to implement adhesion correctly.
 
-Doors and beds with companions moved in the same push group do not survive, blocks that require support like redstone_wire duplicates (broken and then recreated at the destination). The current survival implementation is not correct at all, blocks not in the push group are somehow surviving, and blocks that are and should be protected are not being protected.
-
-Lower priority, figure out later:
-
-Combine (wood type)_wall_sign and (wood type)_sign into the same block, since they refer to the same block in different forms. Not to confuse with the new hanging sign type (which also has wall variants) Banners, torches, lanterns, and more work the same way.
+Doors and beds with their companions moved in the same push group do not survive, blocks that require support like redstone_wire duplicates (broken and then recreated at the destination). The current survival implementation is not correct. Make piston push groups, which is a collection of blocks that belong to the same piston push procedure and should pass or hold survival checks until all blocks have been delivered. The piston push groups should be a saved feature probably by saving the group ID inside the moving_piston block so quitting a world cannot break it.
