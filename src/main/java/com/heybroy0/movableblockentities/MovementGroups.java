@@ -533,7 +533,11 @@ public final class MovementGroups {
                 }
 
                 BlockState landedState = level.getBlockState(completed.destination);
-                if (completed.expectedState.equals(landedState)) {
+                // Neighbor updates may legitimately change properties such as
+                // rail shape or redstone-wire connections while preserving the
+                // block itself. Notify neighbors for the landed block identity,
+                // not only for an exact pre-move state match.
+                if (landedState.getBlock() == completed.expectedState.getBlock()) {
                     level.updateNeighborsAt(completed.destination, landedState.getBlock());
                 }
             }
