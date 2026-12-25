@@ -24,20 +24,38 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Enforces configured stickiness at the resolver's actual decision points and
- * expands registered multiblock companions through vanilla resolver routines.
+ * Enforces configured adhesion at the resolver decision points and expands
+ * survival-dependent multiblock companions through vanilla resolver routines.
  */
 @Mixin(PistonStructureResolver.class)
 abstract class PistonStructureResolverMixin {
     @Shadow @Final private Level level;
     @Shadow @Final private List<BlockPos> toPush;
     @Shadow @Final private Direction pushDirection;
+    @Shadow @Final private boolean extending;
+    @Shadow @Final private BlockPos startPos;
 
     @Invoker("addBlockLine")
     protected abstract boolean movableblockentities$invokeAddBlockLine(BlockPos position, Direction direction);
 
     @Invoker("addBranchingBlocks")
     protected abstract boolean movableblockentities$invokeAddBranchingBlocks(BlockPos position);
+
+    /**
+     * A sticky piston retracts its front block directly; that path does not
+     * depend on the moved block being sticky. Treat configured glazed blocks
+     * as non-pullable there, without changing their ordinary push reaction.
+     */
+    @Inject(method = "resolve", at = @At("HEAD"), cancellable = true)
+    private void movableblockentities$rejectDirectGlazedPull(
+            CallbackInfoReturnable<Boolean> callback
+    ) {
+        if (!this.extending
+                && PistonBehavior.adhesion(this.level.getBlockState(this.startPos))
+                == PistonBehavior.Adhesion.GLAZED) {
+            callback.setReturnValue(false);
+        }
+    }
 
     @Inject(method = "isSticky", at = @At("HEAD"), cancellable = true)
     private static void movableblockentities$overrideConfiguredStickiness(

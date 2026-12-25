@@ -1,30 +1,29 @@
-# Movement Runtime v2
+# Movement Runtime v2 — Follow-up fixes
 
-This branch is based on `feature/movement-runtime` at commit `c21732d`. The original branch is intentionally unchanged.
+This update addresses the latest `Test logs.txt` observations on `main`.
 
-## Runtime changes
+## Behavior changes
 
-- Configured `GLAZED` and `ADHESIVE` modes are enforced directly at the piston resolver's `isSticky` and `canStickToEachOther` decisions, in addition to the FrozenLib events.
-- A pair containing a glazed block is rejected before other adhesion rules. A FrozenLib block entity does not join a vanilla slime/honey block unless one side is explicitly configured as `ADHESIVE`.
-- Every resolver result is represented as one UUID push group. Each moving-piston block entity stores the group UUID, member sequence, expected member count, source position, tick mode, and pending scheduled-tick metadata in its normal save data.
-- A group waits at `finalTick` until all members are registered. It then finalizes every member under one re-entrancy guard. Moving and already-landed members keep the survival exemption until the whole group has landed.
-- `TRANSFER` ticks are removed from the source when the corresponding moving-piston entity is attached. Tick snapshots are carried in the entity save data and restored at the destination after landing. `DUPLICATE` leaves the source schedule in place and adds the copied schedule at the destination.
-- The `finalTick` tail calls the idempotent finish path as a fallback to FrozenLib's post-placement event.
+- Configured `GLAZED` blocks are rejected as the direct block selected by a sticky-piston retract resolver. This does not change their ordinary push reaction or their non-adhesion to slime/honey.
+- Scheduled tick snapshots store the remaining delay at movement start. At landing, ticks are scheduled through the level's active block-tick scheduler with that remaining delay added to the arrival game time. `TRANSFER` clears the source position through both the chunk container and owning level scheduler; `DUPLICATE` leaves the source schedule intact.
+- Survival protection is installed for both source and destination positions as soon as the resolver has captured the push list. It remains until every member in that saved group has landed, then neighbor updates run against the completed arrangement.
+- The group manifest is serialized into each moving-piston block entity. It contains every member's stable sequence, source/destination positions, block-state registry ID, and landed status. A reloaded entity can reconstruct protection for companions that landed before the save, rather than losing their membership when their moving-piston entity no longer exists.
+- Push-group membership no longer causes every block in a piston operation to fast-land. Normal blocks, storage connections, and slime/honey-adjacent members retain independent vanilla final-tick timing.
+- Doors, beds, and tall double plants are registered as survival companions. When one member reaches its normal finalTick and its companion is still moving in the same group, only those two members are split into a new two-member group and fast-landed together. The original group continues with its remaining members and timing.
 
-## In-game regression matrix
+## Regression matrix
 
-Run these in a disposable world with the indicated settings. Verify block states, block entities, scheduled tick times/order, and behavior after saving/reloading mid-animation.
+| Scenario | Expected result |
+|---|---|
+| Glazed block directly in front of a sticky piston on retract | The piston does not pull it. The block remains pushable when pushed. |
+| TRANSFER with a future scheduled tick | No source tick remains after movement starts. The destination tick is created on landing with the same remaining delay it had at movement start. |
+| DUPLICATE with a future scheduled tick | The source tick remains. A destination copy is created on landing with the frozen remaining delay. |
+| Door/bed/tall plant in a larger push | Only the dependent pair fast-lands; other blocks retain their own timing. |
+| Shelf/chest near slime or honey | Storage block and its connected storage partner move as before; slime/honey is not pulled into their push group. |
+| Consecutively pushed ordinary blocks | No group-wide 0-tick fast landing. |
+| Wire/support blocks in one push group | Both source and destination survival checks are held until the group is delivered. |
+| Save after one member has landed but another is still moving | The remaining moving entity's group manifest restores the landed member's protection after reload. |
 
-| Area | Scenario | Expected result |
-|---|---|---|
-| Glazed adhesion | Set a block to `GLAZED`; push/pull it beside slime and honey | The configured glazed block does not join the slime/honey branch in either direction. |
-| Adhesion override | Set a block to `ADHESIVE`; move it against slime/honey | The explicit adhesive override allows the configured connection. |
-| Storage adhesion | Push a chest and a shelf beside slime and honey | The chest/shelf connection moves, but the slime/honey block is not added to the push list. |
-| Scheduled tick transfer | Queue multiple block ticks with different trigger times/priorities, then move a `TRANSFER` block | Each pending tick appears once at the destination with its original trigger time, priority, and sub-tick order; the source has none. |
-| Scheduled tick duplication | Repeat with `DUPLICATE` | The destination gets a copy, and the source schedule remains unchanged. |
-| Push-group survival | Move a door, bed, and support-dependent blocks together | No member is removed while another group member is still landing; support checks settle after all members arrive. |
-| Save/reload | Save and quit while a large push group is moving, then reload | Every moving piston retains its group UUID/member metadata; the group finishes once all members are loaded. |
+## Verification
 
-## Verification status
-
-A successful Java compile only verifies API compatibility. The regression matrix above still requires a Minecraft 26.3 + Fabric + FrozenLib runtime session; no in-game simulation is performed by the GitHub source editor.
+The Fabric build workflow validates compilation. The matrix still requires an in-game Minecraft 26.3 regression run; source edits cannot establish block-tick ordering or piston animation behavior by themselves.

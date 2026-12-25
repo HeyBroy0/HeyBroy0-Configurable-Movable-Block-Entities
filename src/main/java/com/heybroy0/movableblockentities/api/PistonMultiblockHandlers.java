@@ -4,8 +4,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.AbstractBedBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.level.block.SmallDripleafBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -19,15 +22,17 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Registry for blocks that must be resolved and moved as a multi-block unit.
- * The built-in handlers use each block's encoded structure, never a generic
+ * Built-in handlers use each block's encoded structure, never a generic
  * adjacent-block scan.
  */
 public final class PistonMultiblockHandlers {
-    private static final CopyOnWriteArrayList<PistonMultiblockHandler> HANDLERS = new CopyOnWriteArrayList<>();
+    private static final CopyOnWriteArrayList<PistonMultiblockHandler> HANDLERS =
+            new CopyOnWriteArrayList<>();
 
     static {
         register(PistonMultiblockHandlers::findDoorCompanion);
         register(PistonMultiblockHandlers::findBedCompanion);
+        register(PistonMultiblockHandlers::findTallPlantCompanion);
     }
 
     private PistonMultiblockHandlers() {
@@ -38,10 +43,7 @@ public final class PistonMultiblockHandlers {
         HANDLERS.addIfAbsent(Objects.requireNonNull(handler, "handler"));
     }
 
-    /**
-     * Returns the union of companion positions reported by registered
-     * handlers. Duplicate positions and the original position are discarded.
-     */
+    /** Returns the union of companion positions reported by registered handlers. */
     public static List<BlockPos> findCompanions(
             LevelReader level, BlockPos position, BlockState state
     ) {
@@ -64,6 +66,53 @@ public final class PistonMultiblockHandlers {
         return List.copyOf(result);
     }
 
+    /**
+     * True only for structure pairs that need synchronized survival landing.
+     * FrozenLib storage connections and ordinary slime/honey neighbors are
+     * intentionally excluded.
+     */
+    public static boolean isFastLandingCompanionPair(
+            BlockPos firstPosition,
+            BlockState first,
+            BlockPos secondPosition,
+            BlockState second
+    ) {
+        if (first.getBlock() != second.getBlock()) {
+            return false;
+        }
+
+        Block block = first.getBlock();
+        if (block instanceof DoorBlock) {
+            DoubleBlockHalf firstHalf = first.getValue(DoorBlock.HALF);
+            BlockPos expected = firstHalf == DoubleBlockHalf.UPPER
+                    ? firstPosition.below() : firstPosition.above();
+            return expected.equals(secondPosition)
+                    && second.getValue(DoorBlock.HALF) != firstHalf
+                    && sameExcept(first, second, DoorBlock.HALF);
+        }
+
+        if (block instanceof AbstractBedBlock) {
+            BedPart firstPart = first.getValue(AbstractBedBlock.PART);
+            Direction facing = first.getValue(HorizontalDirectionalBlock.FACING);
+            BlockPos expected = firstPart == BedPart.HEAD
+                    ? firstPosition.relative(facing.getOpposite())
+                    : firstPosition.relative(facing);
+            return expected.equals(secondPosition)
+                    && second.getValue(AbstractBedBlock.PART) != firstPart
+                    && sameExcept(first, second, AbstractBedBlock.PART);
+        }
+
+        if (isTallPlant(first)) {
+            DoubleBlockHalf firstHalf = first.getValue(DoublePlantBlock.HALF);
+            BlockPos expected = firstHalf == DoubleBlockHalf.UPPER
+                    ? firstPosition.below() : firstPosition.above();
+            return expected.equals(secondPosition)
+                    && second.getValue(DoublePlantBlock.HALF) != firstHalf;
+        }
+
+        return false;
+    }
+
     private static Collection<BlockPos> findDoorCompanion(
             LevelReader level, BlockPos position, BlockState state
     ) {
@@ -75,15 +124,9 @@ public final class PistonMultiblockHandlers {
         BlockPos candidatePosition = half == DoubleBlockHalf.UPPER
                 ? position.below() : position.above();
         BlockState candidate = level.getBlockState(candidatePosition);
-
-        // Doors only pair vertically, with the same Block instance, opposite
-        // HALF values, and identical FACING/OPEN/HINGE/POWERED values.
-        if (candidate.getBlock() != state.getBlock()
-                || candidate.getValue(DoorBlock.HALF) == half
-                || !sameExcept(state, candidate, DoorBlock.HALF)) {
-            return List.of();
-        }
-        return List.of(candidatePosition.immutable());
+        return isFastLandingCompanionPair(position, state, candidatePosition, candidate)
+                ? List.of(candidatePosition.immutable())
+                : List.of();
     }
 
     private static Collection<BlockPos> findBedCompanion(
@@ -99,15 +142,32 @@ public final class PistonMultiblockHandlers {
                 ? position.relative(facing.getOpposite())
                 : position.relative(facing);
         BlockState candidate = level.getBlockState(candidatePosition);
+        return isFastLandingCompanionPair(position, state, candidatePosition, candidate)
+                ? List.of(candidatePosition.immutable())
+                : List.of();
+    }
 
-        // Beds pair only along FACING, with the same Block instance,
-        // opposite PART values, and matching FACING/OCCUPIED values.
-        if (candidate.getBlock() != state.getBlock()
-                || candidate.getValue(AbstractBedBlock.PART) == part
-                || !sameExcept(state, candidate, AbstractBedBlock.PART)) {
+    private static Collection<BlockPos> findTallPlantCompanion(
+            LevelReader level, BlockPos position, BlockState state
+    ) {
+        if (!isTallPlant(state)) {
             return List.of();
         }
-        return List.of(candidatePosition.immutable());
+
+        DoubleBlockHalf half = state.getValue(DoublePlantBlock.HALF);
+        BlockPos candidatePosition = half == DoubleBlockHalf.UPPER
+                ? position.below() : position.above();
+        BlockState candidate = level.getBlockState(candidatePosition);
+        return isFastLandingCompanionPair(position, state, candidatePosition, candidate)
+                ? List.of(candidatePosition.immutable())
+                : List.of();
+    }
+
+    private static boolean isTallPlant(BlockState state) {
+        // Small dripleaf uses the same base class but is intentionally not
+        // included in the tall-plant fast-landing exception.
+        return state.getBlock() instanceof DoublePlantBlock
+                && !(state.getBlock() instanceof SmallDripleafBlock);
     }
 
     private static boolean sameExcept(BlockState first, BlockState second, Property<?> ignored) {

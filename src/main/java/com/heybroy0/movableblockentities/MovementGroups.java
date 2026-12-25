@@ -2,14 +2,17 @@ package com.heybroy0.movableblockentities;
 
 import com.heybroy0.movableblockentities.api.PistonMovingBlockEntityInvoker;
 import com.heybroy0.movableblockentities.api.PistonMovementMemberHolder;
+import com.heybroy0.movableblockentities.api.PistonMultiblockHandlers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.ticks.LevelChunkTicks;
@@ -23,6 +26,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,22 +34,35 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 
 /**
- * Tracks every block resolved by one piston operation as a persistent push
- * group. A group is attached to every moving-piston block entity and is only
- * finalized after every member is present and ready to land.
+ * Tracks each resolver result as a saved piston push group.
+ *
+ * Push groups protect block survival until every member is delivered. They do
+ * not force every member to land at the same time. Only encoded survival
+ * companions (doors, beds, and tall double plants) are split into a temporary
+ * two-member fast-landing group.
  */
 public final class MovementGroups {
     private static final String SAVE_KEY = "movableblockentities_movement";
+    private static final int MAX_SAVED_MEMBERS = 4092;
     private static final Object STATE_LOCK = new Object();
 
     private static final ThreadLocal<Deque<Operation>> OPERATIONS =
             ThreadLocal.withInitial(ArrayDeque::new);
-    private static final ThreadLocal<Set<Group>> FINALIZING =
+    private static final ThreadLocal<Set<Group>> FAST_LANDING =
             ThreadLocal.withInitial(HashSet::new);
 
-    /** Active group members indexed by their destination block position. */
-    private static final Map<Level, Map<BlockPos, PushMember>> MOVING = new WeakHashMap<>();
-    /** Active groups, including members whose moved states have already landed. */
+    /** Active moving entities indexed by their moving-piston position. */
+    private static final Map<Level, Map<BlockPos, PushMember>> MOVING_BY_DESTINATION = new WeakHashMap<>();
+
+    /**
+     * Both the original source and the destination are protected. A position
+     * can be the destination of one pushed block and the source of the next,
+     * so each position maps to a set rather than a single member.
+     */
+    private static final Map<Level, Map<BlockPos, Set<PushMember>>> PRESERVED_POSITIONS =
+            new WeakHashMap<>();
+
+    /** Active push groups, including members which have already landed. */
     private static final Map<Level, Map<UUID, Group>> GROUPS = new WeakHashMap<>();
 
     private MovementGroups() {
@@ -61,9 +78,10 @@ public final class MovementGroups {
             Operation operation = stack.pop();
             if (operation.level == level) {
                 Group group = operation.group;
+
                 for (PushMember member : new ArrayList<>(group.members.values())) {
                     if (!member.attached) {
-                        discardUnattached(member);
+                        discardUnattached(level, member);
                     }
                 }
 
@@ -80,14 +98,16 @@ public final class MovementGroups {
                 stack.clear();
             }
         }
+
         if (stack.isEmpty()) {
             OPERATIONS.remove();
         }
     }
 
     /**
-     * Called while the resolver still exposes the original source states.
-     * All members of the resolved list receive stable IDs in one UUID group.
+     * Called while the resolver still exposes original source states.
+     * Source/destination protection is installed before piston source
+     * replacement can run survival checks.
      */
     public static void captureResolved(Level level, List<BlockPos> sources, Direction movementDirection) {
         Deque<Operation> stack = OPERATIONS.get();
@@ -102,6 +122,7 @@ public final class MovementGroups {
 
         Group group = operation.group;
         group.clear();
+        long captureTime = level.getGameTime();
         int sequence = 0;
 
         for (BlockPos sourcePosition : sources) {
@@ -126,23 +147,11 @@ public final class MovementGroups {
 
             String tickMode = PistonBehavior.settings(movedState).scheduledTicks();
             if ("TRANSFER".equals(tickMode) || "DUPLICATE".equals(tickMode)) {
-                LevelChunkTicks<Block> sourceTicks = blockTicks(level, source);
-                if (sourceTicks != null) {
-                    List<ScheduledTick<Block>> scheduledTicks = sourceTicks.getAll()
-                            .filter(tick -> tick.pos().equals(source)
-                                    && tick.type() == movedState.getBlock())
-                            .toList();
-                    if (!scheduledTicks.isEmpty()) {
-                        member.snapshot = new MoveSnapshot(
-                                source, movedState.getBlock(), scheduledTicks, tickMode
-                        );
-                    }
-                }
+                member.snapshot = snapshotScheduledTicks(level, source, movedState.getBlock(), tickMode, captureTime);
             }
 
-            group.members.put(member.identity.sequence(), member);
-            group.membersBySource.put(source, member);
-            group.membersByDestination.put(destination, member);
+            group.add(member);
+            addPreservation(level, member);
         }
 
         group.expectedMemberCount = group.members.size();
@@ -154,9 +163,9 @@ public final class MovementGroups {
     }
 
     /**
-     * Attaches a resolver member to its moving-piston entity. Transfer-mode
-     * ticks are removed from the source as soon as the source has become a
-     * moving piston; the snapshot travels with the entity until landing.
+     * Associates a resolved member with its moving-piston block entity.
+     * TRANSFER ticks are removed from the source when the piston entity takes
+     * ownership; their remaining delay is stored until the block is placed.
      */
     public static void register(Level level, PistonMovingBlockEntity entity) {
         if (level == null || level.isClientSide() || entity == null) {
@@ -186,15 +195,16 @@ public final class MovementGroups {
         }
 
         synchronized (STATE_LOCK) {
-            Map<BlockPos, PushMember> world = MOVING.computeIfAbsent(level, ignored -> new HashMap<>());
+            Map<BlockPos, PushMember> world =
+                    MOVING_BY_DESTINATION.computeIfAbsent(level, ignored -> new HashMap<>());
             PushMember existing = world.get(destination);
             if (existing != null && existing != member && !existing.landed) {
                 return;
             }
 
-            holder.movableblockentities$setMovementMember(member);
             member.movingEntity = entity;
             member.attached = true;
+            holder.movableblockentities$setMovementMember(member);
             world.put(destination, member);
         }
 
@@ -203,136 +213,235 @@ public final class MovementGroups {
         }
     }
 
+    /**
+     * Rebuilds the complete push-group manifest from the metadata stored in a
+     * moving-piston entity. This includes members which landed before the save,
+     * so their survival exemptions survive a world reload as well.
+     */
     private static void registerPersisted(
             Level level,
             PistonMovingBlockEntity entity,
             PersistentMovementData data
     ) {
-        if (data.memberCount() <= 0 || data.memberSequence() < 0
-                || data.memberSequence() >= data.memberCount()) {
+        if (data.members().isEmpty()
+                || data.members().size() > MAX_SAVED_MEMBERS
+                || data.memberSequence() < 0
+                || data.memberSequence() >= MAX_SAVED_MEMBERS) {
             return;
         }
 
         PistonMovementMemberHolder holder = (PistonMovementMemberHolder) entity;
-        BlockPos destination = entity.getBlockPos().immutable();
-        PushMember member;
+        Group group;
 
         synchronized (STATE_LOCK) {
-            Group group = GROUPS.computeIfAbsent(level, ignored -> new HashMap<>())
-                    .computeIfAbsent(data.groupId(), Group::new);
-            group.expectedMemberCount = Math.max(group.expectedMemberCount, data.memberCount());
+            Map<UUID, Group> groups = GROUPS.computeIfAbsent(level, ignored -> new HashMap<>());
+            group = groups.computeIfAbsent(data.groupId(), Group::new);
+            group.expectedMemberCount = Math.max(group.expectedMemberCount, data.members().size());
 
-            PushMember existing = group.members.get(data.memberSequence());
-            if (existing != null && existing.movingEntity == entity) {
+            for (PersistedMember savedMember : data.members()) {
+                if (savedMember.sequence() < 0 || savedMember.sequence() >= MAX_SAVED_MEMBERS) {
+                    continue;
+                }
+
+                BlockState expectedState = Block.stateById(savedMember.stateId());
+                if (expectedState == null || expectedState.isAir()) {
+                    continue;
+                }
+
+                PushMember member = group.members.get(savedMember.sequence());
+                if (member == null) {
+                    member = new PushMember(
+                            group,
+                            new MemberIdentity(data.groupId(), savedMember.sequence()),
+                            savedMember.source(),
+                            savedMember.destination(),
+                            expectedState
+                    );
+                    group.add(member);
+                }
+
+                // A later save may know that this member has landed. Never
+                // regress a landed member to moving because another entity has
+                // an older copy of the same group's metadata.
+                member.landed |= savedMember.landed();
+                addPreservation(level, member);
+
+                if (!member.landed && level.hasChunkAt(member.destination)) {
+                    BlockEntity destinationEntity = level.getBlockEntity(member.destination);
+                    if (destinationEntity instanceof PistonMovingBlockEntity moving
+                            && moving.getMovedState().equals(member.expectedState)) {
+                        member.movingEntity = moving;
+                        member.attached = true;
+                        ((PistonMovementMemberHolder) moving)
+                                .movableblockentities$setMovementMember(member);
+                        MOVING_BY_DESTINATION.computeIfAbsent(level, ignored -> new HashMap<>())
+                                .put(member.destination, member);
+                    } else if (level.getBlockState(member.destination).equals(member.expectedState)) {
+                        member.landed = true;
+                        member.attached = false;
+                        member.movingEntity = null;
+                        MOVING_BY_DESTINATION.computeIfPresent(level, (ignored, world) -> {
+                            world.remove(member.destination, member);
+                            return world.isEmpty() ? null : world;
+                        });
+                    }
+                }
+            }
+
+            PushMember own = group.members.get(data.memberSequence());
+            if (own == null || own.landed) {
                 holder.movableblockentities$setPersistedMovementData(null);
                 return;
             }
-            if (existing != null) {
-                Map<BlockPos, PushMember> world = MOVING.get(level);
-                if (world != null) {
-                    world.remove(existing.destination, existing);
-                }
-                group.remove(existing);
-            }
 
-            member = new PushMember(
-                    group,
-                    new MemberIdentity(data.groupId(), data.memberSequence()),
-                    data.source(),
-                    destination,
-                    entity.getMovedState()
-            );
-            member.snapshot = snapshotFromData(data, entity.getMovedState().getBlock());
-            member.movingEntity = entity;
-            member.attached = true;
-
-            group.members.put(member.identity.sequence(), member);
-            group.membersBySource.put(member.source, member);
-            group.membersByDestination.put(destination, member);
-
-            Map<BlockPos, PushMember> world = MOVING.computeIfAbsent(level, ignored -> new HashMap<>());
-            PushMember occupant = world.get(destination);
-            if (occupant != null && occupant != member && !occupant.landed) {
-                group.remove(member);
+            if (own.movingEntity != null && own.movingEntity != entity) {
                 return;
             }
-            world.put(destination, member);
-            holder.movableblockentities$setMovementMember(member);
+
+            own.snapshot = snapshotFromData(data, own.expectedState.getBlock());
+            own.movingEntity = entity;
+            own.attached = true;
+            holder.movableblockentities$setMovementMember(own);
             holder.movableblockentities$setPersistedMovementData(null);
+            MOVING_BY_DESTINATION.computeIfAbsent(level, ignored -> new HashMap<>())
+                    .put(own.destination, own);
         }
 
-        if (member.snapshot != null && "TRANSFER".equals(member.snapshot.tickMode)) {
-            removeSourceTicks(level, member.snapshot);
+        if (data.tickMode().equals("TRANSFER") && data.ticks().size() > 0) {
+            removeSourceTicks(level, new MoveSnapshot(
+                    data.source(),
+                    entity.getMovedState().getBlock(),
+                    List.of(),
+                    data.tickMode()
+            ));
         }
     }
 
     /**
-     * The entire push group remains eligible for the survival exemption until
-     * all its members have landed. This includes members already placed while
-     * other members are still completing their movement.
+     * Returns true for the exact moving/landed state at either its original
+     * source or destination. This keeps companion and support checks intact
+     * during source replacement and while the rest of the group is landing.
      */
     public static boolean shouldPreserveMovingMember(Level level, BlockPos position, BlockState state) {
         synchronized (STATE_LOCK) {
-            Map<BlockPos, PushMember> world = MOVING.get(level);
-            PushMember member = world == null ? null : world.get(position);
-            return member != null
-                    && !member.group.completed
-                    && member.expectedState.equals(state)
-                    && member.group.members.get(member.identity.sequence()) == member;
+            Map<BlockPos, Set<PushMember>> world = PRESERVED_POSITIONS.get(level);
+            Set<PushMember> candidates = world == null ? null : world.get(position);
+            if (candidates == null) {
+                return false;
+            }
+
+            for (PushMember member : candidates) {
+                if (!member.group.completed && member.expectedState.equals(state)
+                        && member.group.members.get(member.identity.sequence()) == member) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
     /**
-     * Called at finalTick HEAD. If any part of the saved group is not loaded,
-     * defer landing. Otherwise finish every member as one operation before
-     * allowing the initiating member to run its own finalTick.
-     *
-     * @return true when the current finalTick must be deferred.
+     * A block reaches its normal finalTick independently. Only if it has a
+     * registered survival companion still in flight do we detach those two
+     * members into a new group and fast-land the companion with it.
      */
     public static boolean beforeFinalTick(PistonMovingBlockEntity entity) {
         if (entity == null || entity.getLevel() == null || entity.getLevel().isClientSide()) {
             return false;
         }
 
-        PushMember own = ((PistonMovementMemberHolder) entity)
-                .movableblockentities$getMovementMember();
-        if (own == null) {
+        PistonMovementMemberHolder holder = (PistonMovementMemberHolder) entity;
+        PushMember own = holder.movableblockentities$getMovementMember();
+        if (own == null || own.landed || own.group.completed || own.movingEntity != entity) {
             return false;
         }
 
-        Group group = own.group;
-        Set<Group> guard = FINALIZING.get();
-        if (guard.contains(group)) {
-            return false;
-        }
-
-        List<PushMember> members;
+        Group fastGroup;
+        PushMember companion;
         synchronized (STATE_LOCK) {
-            if (group.completed) {
+            if (FAST_LANDING.get().contains(own.group)) {
                 return false;
             }
-            if (!group.isFullyAttached()) {
-                return true;
+
+            companion = findFastLandingCompanion(own);
+            if (companion == null || companion.landed || !companion.attached
+                    || companion.movingEntity == null) {
+                return false;
             }
-            members = new ArrayList<>(group.members.values());
+
+            fastGroup = splitIntoFastLandingGroup(entity.getLevel(), own, companion);
+            if (fastGroup == null) {
+                return false;
+            }
         }
 
-        guard.add(group);
+        Set<Group> guard = FAST_LANDING.get();
+        if (!guard.add(fastGroup)) {
+            return false;
+        }
+
         try {
-            for (PushMember member : members) {
-                if (member == own || member.landed || member.movingEntity == null) {
-                    continue;
-                }
-                ((PistonMovingBlockEntityInvoker) (Object) member.movingEntity)
-                        .movableblockentities$invokeFinalTick();
-            }
+            ((PistonMovingBlockEntityInvoker) (Object) companion.movingEntity)
+                    .movableblockentities$invokeFinalTick();
         } finally {
-            guard.remove(group);
+            guard.remove(fastGroup);
             if (guard.isEmpty()) {
-                FINALIZING.remove();
+                FAST_LANDING.remove();
             }
         }
         return false;
+    }
+
+    private static PushMember findFastLandingCompanion(PushMember own) {
+        for (PushMember candidate : own.group.members.values()) {
+            if (candidate == own || candidate.landed || !candidate.attached) {
+                continue;
+            }
+            if (PistonMultiblockHandlers.isFastLandingCompanionPair(
+                    own.source, own.expectedState,
+                    candidate.source, candidate.expectedState
+            )) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Removes only the survival-dependent pair from its original movement
+     * group. The remaining blocks keep their original group and piston timing.
+     */
+    private static Group splitIntoFastLandingGroup(
+            Level level, PushMember first, PushMember second
+    ) {
+        Group previous = first.group;
+        if (previous != second.group || previous.completed
+                || previous.members.get(first.identity.sequence()) != first
+                || previous.members.get(second.identity.sequence()) != second) {
+            return null;
+        }
+
+        Group fastGroup = new Group(UUID.randomUUID());
+        previous.remove(first);
+        previous.remove(second);
+
+        first.group = fastGroup;
+        first.identity = new MemberIdentity(fastGroup.id, 0);
+        second.group = fastGroup;
+        second.identity = new MemberIdentity(fastGroup.id, 1);
+
+        fastGroup.add(first);
+        fastGroup.add(second);
+        fastGroup.expectedMemberCount = 2;
+        previous.expectedMemberCount = previous.members.size();
+
+        Map<UUID, Group> groups = GROUPS.computeIfAbsent(level, ignored -> new HashMap<>());
+        groups.put(fastGroup.id, fastGroup);
+        if (previous.members.isEmpty()) {
+            previous.completed = true;
+            groups.remove(previous.id, previous);
+        }
+        return fastGroup;
     }
 
     /** Called after FrozenLib has placed the moved state and restored its block entity. */
@@ -353,7 +462,8 @@ public final class MovementGroups {
         synchronized (STATE_LOCK) {
             Map<UUID, Group> groups = GROUPS.get(level);
             if (member.group.completed || groups == null
-                    || groups.get(member.group.id) != member.group || member.landed) {
+                    || groups.get(member.group.id) != member.group || member.landed
+                    || member.group.members.get(member.identity.sequence()) != member) {
                 return;
             }
 
@@ -361,6 +471,10 @@ public final class MovementGroups {
             member.attached = false;
             snapshot = member.snapshot;
             member.snapshot = null;
+            MOVING_BY_DESTINATION.computeIfPresent(level, (ignored, world) -> {
+                world.remove(destination, member);
+                return world.isEmpty() ? null : world;
+            });
         }
 
         boolean landingMatches = member.expectedState.equals(level.getBlockState(destination));
@@ -368,7 +482,6 @@ public final class MovementGroups {
             if (landingMatches) {
                 restoreScheduledTicks(level, destination, snapshot);
             } else if ("TRANSFER".equals(snapshot.tickMode)) {
-                // A substituted/failed landing must not leave orphaned ticks at the source.
                 removeSourceTicks(level, snapshot);
             }
         }
@@ -378,17 +491,6 @@ public final class MovementGroups {
             Group group = member.group;
             if (group.isFullyLanded()) {
                 group.completed = true;
-
-                Map<BlockPos, PushMember> world = MOVING.get(level);
-                if (world != null) {
-                    for (PushMember groupMember : group.members.values()) {
-                        world.remove(groupMember.destination, groupMember);
-                    }
-                    if (world.isEmpty()) {
-                        MOVING.remove(level);
-                    }
-                }
-
                 Map<UUID, Group> groups = GROUPS.get(level);
                 if (groups != null) {
                     groups.remove(group.id, group);
@@ -396,28 +498,34 @@ public final class MovementGroups {
                         GROUPS.remove(level);
                     }
                 }
+
+                for (PushMember completed : group.members.values()) {
+                    removePreservation(level, completed);
+                }
                 completedMembers = new ArrayList<>(group.members.values());
+                group.clear();
             }
         }
 
         if (completedMembers != null) {
-            // Re-run neighbor validation only after every destination is populated.
+            // All members have arrived. Only now release protection and notify
+            // neighbors so support checks see the complete structure.
             for (PushMember completed : completedMembers) {
                 PistonMovingBlockEntity movingEntity = completed.movingEntity;
                 if (movingEntity != null) {
                     ((PistonMovementMemberHolder) movingEntity)
                             .movableblockentities$setMovementMember(null);
                 }
+
                 BlockState landedState = level.getBlockState(completed.destination);
                 if (completed.expectedState.equals(landedState)) {
                     level.updateNeighborsAt(completed.destination, landedState.getBlock());
                 }
             }
-            member.group.clear();
         }
     }
 
-    /** Persisted as part of each moving_piston block entity's normal save data. */
+    /** Persisted inside every moving-piston entity, including landed group members in its manifest. */
     public static void savePersistentData(PistonMovingBlockEntity entity, ValueOutput output) {
         PistonMovementMemberHolder holder = (PistonMovementMemberHolder) entity;
         PushMember member = holder.movableblockentities$getMovementMember();
@@ -426,7 +534,7 @@ public final class MovementGroups {
                 : toPersistentData(member);
 
         output.discard(SAVE_KEY);
-        if (data == null) {
+        if (data == null || data.members().isEmpty()) {
             return;
         }
 
@@ -434,7 +542,7 @@ public final class MovementGroups {
         saved.putLong("groupMost", data.groupId().getMostSignificantBits());
         saved.putLong("groupLeast", data.groupId().getLeastSignificantBits());
         saved.putInt("memberSequence", data.memberSequence());
-        saved.putInt("memberCount", data.memberCount());
+        saved.putInt("memberCount", data.members().size());
         saved.putInt("sourceX", data.source().getX());
         saved.putInt("sourceY", data.source().getY());
         saved.putInt("sourceZ", data.source().getZ());
@@ -443,13 +551,27 @@ public final class MovementGroups {
         ValueOutput.ValueOutputList ticks = saved.childrenList("ticks");
         for (PersistedTick tick : data.ticks()) {
             ValueOutput tickOutput = ticks.addChild();
-            tickOutput.putLong("triggerTick", tick.triggerTick());
+            tickOutput.putLong("remainingDelay", tick.remainingDelay());
             tickOutput.putInt("priority", tick.priority());
             tickOutput.putLong("subTickOrder", tick.subTickOrder());
         }
+
+        ValueOutput.ValueOutputList members = saved.childrenList("members");
+        for (PersistedMember groupMember : data.members()) {
+            ValueOutput memberOutput = members.addChild();
+            memberOutput.putInt("sequence", groupMember.sequence());
+            memberOutput.putInt("sourceX", groupMember.source().getX());
+            memberOutput.putInt("sourceY", groupMember.source().getY());
+            memberOutput.putInt("sourceZ", groupMember.source().getZ());
+            memberOutput.putInt("destinationX", groupMember.destination().getX());
+            memberOutput.putInt("destinationY", groupMember.destination().getY());
+            memberOutput.putInt("destinationZ", groupMember.destination().getZ());
+            memberOutput.putInt("stateId", groupMember.stateId());
+            memberOutput.putBoolean("landed", groupMember.landed());
+        }
     }
 
-    /** Read the group's UUID and tick snapshot before the block entity is attached to its level. */
+    /** Loads the group manifest before the moving-piston entity is attached to its level. */
     public static void loadPersistentData(PistonMovingBlockEntity entity, ValueInput input) {
         PistonMovementMemberHolder holder = (PistonMovementMemberHolder) entity;
         ValueInput saved = input.childOrEmpty(SAVE_KEY);
@@ -459,7 +581,8 @@ public final class MovementGroups {
         int memberSequence = saved.getIntOr("memberSequence", -1);
         int memberCount = saved.getIntOr("memberCount", 0);
         if ((groupMost == 0L && groupLeast == 0L)
-                || memberSequence < 0 || memberCount <= memberSequence) {
+                || memberSequence < 0 || memberSequence >= MAX_SAVED_MEMBERS
+                || memberCount <= 0 || memberCount > MAX_SAVED_MEMBERS) {
             holder.movableblockentities$setPersistedMovementData(null);
             return;
         }
@@ -473,21 +596,44 @@ public final class MovementGroups {
         List<PersistedTick> ticks = new ArrayList<>();
         for (ValueInput tick : saved.childrenListOrEmpty("ticks")) {
             ticks.add(new PersistedTick(
-                    tick.getLongOr("triggerTick", 0L),
+                    tick.getLongOr("remainingDelay", 0L),
                     tick.getIntOr("priority", TickPriority.NORMAL.getValue()),
                     tick.getLongOr("subTickOrder", 0L)
             ));
         }
 
-        PersistentMovementData data = new PersistentMovementData(
+        List<PersistedMember> members = new ArrayList<>();
+        for (ValueInput savedMember : saved.childrenListOrEmpty("members")) {
+            members.add(new PersistedMember(
+                    savedMember.getIntOr("sequence", -1),
+                    new BlockPos(
+                            savedMember.getIntOr("sourceX", 0),
+                            savedMember.getIntOr("sourceY", 0),
+                            savedMember.getIntOr("sourceZ", 0)
+                    ),
+                    new BlockPos(
+                            savedMember.getIntOr("destinationX", 0),
+                            savedMember.getIntOr("destinationY", 0),
+                            savedMember.getIntOr("destinationZ", 0)
+                    ),
+                    savedMember.getIntOr("stateId", 0),
+                    savedMember.getBooleanOr("landed", false)
+            ));
+        }
+
+        if (members.size() != memberCount) {
+            holder.movableblockentities$setPersistedMovementData(null);
+            return;
+        }
+
+        holder.movableblockentities$setPersistedMovementData(new PersistentMovementData(
                 new UUID(groupMost, groupLeast),
                 memberSequence,
-                memberCount,
                 source,
                 saved.getStringOr("tickMode", ""),
-                ticks
-        );
-        holder.movableblockentities$setPersistedMovementData(data);
+                ticks,
+                members
+        ));
 
         Level level = entity.getLevel();
         if (level != null && !level.isClientSide()) {
@@ -499,21 +645,31 @@ public final class MovementGroups {
         MoveSnapshot snapshot = member.snapshot;
         List<PersistedTick> ticks = snapshot == null
                 ? List.of()
-                : snapshot.scheduledTicks.stream()
+                : snapshot.ticks.stream()
                         .map(tick -> new PersistedTick(
-                                tick.triggerTick(),
+                                tick.remainingDelay(),
                                 tick.priority().getValue(),
                                 tick.subTickOrder()
                         ))
                         .toList();
 
+        List<PersistedMember> members = member.group.members.values().stream()
+                .map(groupMember -> new PersistedMember(
+                        groupMember.identity.sequence(),
+                        groupMember.source,
+                        groupMember.destination,
+                        Block.getId(groupMember.expectedState),
+                        groupMember.landed
+                ))
+                .toList();
+
         return new PersistentMovementData(
-                member.identity.transactionId(),
+                member.group.id,
                 member.identity.sequence(),
-                member.group.expectedMemberCount,
                 member.source,
                 snapshot == null ? "" : snapshot.tickMode,
-                ticks
+                ticks,
+                members
         );
     }
 
@@ -523,11 +679,9 @@ public final class MovementGroups {
             return null;
         }
 
-        List<ScheduledTick<Block>> ticks = data.ticks().stream()
-                .map(tick -> new ScheduledTick<>(
-                        movedBlock,
-                        data.source(),
-                        tick.triggerTick(),
+        List<MoveTick> ticks = data.ticks().stream()
+                .map(tick -> new MoveTick(
+                        Math.max(0L, tick.remainingDelay()),
                         TickPriority.byValue(tick.priority()),
                         tick.subTickOrder()
                 ))
@@ -535,39 +689,65 @@ public final class MovementGroups {
         return new MoveSnapshot(data.source(), movedBlock, ticks, data.tickMode());
     }
 
+    private static MoveSnapshot snapshotScheduledTicks(
+            Level level,
+            BlockPos source,
+            Block expectedBlock,
+            String tickMode,
+            long captureTime
+    ) {
+        LevelChunkTicks<Block> sourceTicks = blockTicks(level, source);
+        if (sourceTicks == null) {
+            return null;
+        }
+
+        List<MoveTick> ticks = sourceTicks.getAll()
+                .filter(tick -> tick.pos().equals(source) && tick.type() == expectedBlock)
+                .map(tick -> new MoveTick(
+                        Math.max(0L, tick.triggerTick() - captureTime),
+                        tick.priority(),
+                        tick.subTickOrder()
+                ))
+                .toList();
+
+        return ticks.isEmpty()
+                ? null
+                : new MoveSnapshot(source, expectedBlock, ticks, tickMode);
+    }
+
     private static void restoreScheduledTicks(Level level, BlockPos destination, MoveSnapshot snapshot) {
-        if (snapshot.scheduledTicks.isEmpty()
+        if (snapshot.ticks.isEmpty()
                 || !("TRANSFER".equals(snapshot.tickMode) || "DUPLICATE".equals(snapshot.tickMode))) {
             return;
         }
 
-        LevelChunkTicks<Block> destinationTicks = blockTicks(level, destination);
-        if (destinationTicks == null) {
-            return;
-        }
-
-        for (ScheduledTick<Block> tick : snapshot.scheduledTicks) {
-            destinationTicks.schedule(new ScheduledTick<>(
-                    tick.type(),
+        long arrivalTime = level.getGameTime();
+        for (MoveTick tick : snapshot.ticks) {
+            // Schedule through the level's active tick scheduler, not only the
+            // destination chunk's pending-tick container.
+            level.getBlockTicks().schedule(new ScheduledTick<>(
+                    snapshot.expectedBlock,
                     destination,
-                    tick.triggerTick(),
+                    arrivalTime + tick.remainingDelay(),
                     tick.priority(),
                     tick.subTickOrder()
             ));
-        }
-
-        if ("TRANSFER".equals(snapshot.tickMode)) {
-            removeSourceTicks(level, snapshot);
         }
     }
 
     private static void removeSourceTicks(Level level, MoveSnapshot snapshot) {
         LevelChunkTicks<Block> sourceTicks = blockTicks(level, snapshot.source);
-        if (sourceTicks == null || snapshot.scheduledTicks.isEmpty()) {
-            return;
+        if (sourceTicks != null) {
+            sourceTicks.removeIf(tick -> tick.pos().equals(snapshot.source)
+                    && tick.type() == snapshot.expectedBlock);
         }
-        Set<ScheduledTick<Block>> originals = Set.copyOf(snapshot.scheduledTicks);
-        sourceTicks.removeIf(originals::contains);
+
+        // LevelTicks can already have drained a due tick out of the chunk
+        // container for this server tick. Clear the block's source position
+        // through the owning scheduler as well.
+        if (level instanceof ServerLevel serverLevel) {
+            serverLevel.getBlockTicks().clearArea(new BoundingBox(snapshot.source));
+        }
     }
 
     private static LevelChunkTicks<Block> blockTicks(Level level, BlockPos position) {
@@ -581,9 +761,46 @@ public final class MovementGroups {
         return null;
     }
 
-    private static void discardUnattached(PushMember member) {
+    private static void addPreservation(Level level, PushMember member) {
+        synchronized (STATE_LOCK) {
+            Map<BlockPos, Set<PushMember>> world =
+                    PRESERVED_POSITIONS.computeIfAbsent(level, ignored -> new HashMap<>());
+            world.computeIfAbsent(member.source, ignored -> new LinkedHashSet<>()).add(member);
+            world.computeIfAbsent(member.destination, ignored -> new LinkedHashSet<>()).add(member);
+        }
+    }
+
+    private static void removePreservation(Level level, PushMember member) {
+        Map<BlockPos, Set<PushMember>> world = PRESERVED_POSITIONS.get(level);
+        if (world == null) {
+            return;
+        }
+        removePreservedAt(world, member.source, member);
+        removePreservedAt(world, member.destination, member);
+        if (world.isEmpty()) {
+            PRESERVED_POSITIONS.remove(level);
+        }
+    }
+
+    private static void removePreservedAt(
+            Map<BlockPos, Set<PushMember>> world,
+            BlockPos position,
+            PushMember member
+    ) {
+        Set<PushMember> members = world.get(position);
+        if (members == null) {
+            return;
+        }
+        members.remove(member);
+        if (members.isEmpty()) {
+            world.remove(position);
+        }
+    }
+
+    private static void discardUnattached(Level level, PushMember member) {
         member.snapshot = null;
         synchronized (STATE_LOCK) {
+            removePreservation(level, member);
             member.group.remove(member);
         }
     }
@@ -620,20 +837,14 @@ public final class MovementGroups {
             this.id = id;
         }
 
-        private boolean isFullyAttached() {
-            if (expectedMemberCount <= 0 || members.size() != expectedMemberCount) {
-                return false;
-            }
-            for (PushMember member : members.values()) {
-                if (!member.attached || member.landed || member.movingEntity == null) {
-                    return false;
-                }
-            }
-            return true;
+        private void add(PushMember member) {
+            members.put(member.identity.sequence(), member);
+            membersBySource.put(member.source, member);
+            membersByDestination.put(member.destination, member);
         }
 
         private boolean isFullyLanded() {
-            if (expectedMemberCount <= 0 || members.size() != expectedMemberCount) {
+            if (members.size() != expectedMemberCount || expectedMemberCount <= 0) {
                 return false;
             }
             for (PushMember member : members.values()) {
@@ -664,23 +875,52 @@ public final class MovementGroups {
     public record PersistentMovementData(
             UUID groupId,
             int memberSequence,
-            int memberCount,
             BlockPos source,
             String tickMode,
-            List<PersistedTick> ticks
+            List<PersistedTick> ticks,
+            List<PersistedMember> members
     ) {
         public PersistentMovementData {
+            source = source.immutable();
+            ticks = List.copyOf(ticks);
+            members = List.copyOf(members);
+        }
+    }
+
+    public record PersistedTick(long remainingDelay, int priority, long subTickOrder) {
+    }
+
+    public record PersistedMember(
+            int sequence,
+            BlockPos source,
+            BlockPos destination,
+            int stateId,
+            boolean landed
+    ) {
+        public PersistedMember {
+            source = source.immutable();
+            destination = destination.immutable();
+        }
+    }
+
+    private record MoveTick(long remainingDelay, TickPriority priority, long subTickOrder) {
+    }
+
+    private record MoveSnapshot(
+            BlockPos source,
+            Block expectedBlock,
+            List<MoveTick> ticks,
+            String tickMode
+    ) {
+        private MoveSnapshot {
             source = source.immutable();
             ticks = List.copyOf(ticks);
         }
     }
 
-    public record PersistedTick(long triggerTick, int priority, long subTickOrder) {
-    }
-
     public static final class PushMember {
-        private final Group group;
-        private final MemberIdentity identity;
+        private Group group;
+        private MemberIdentity identity;
         private final BlockPos source;
         private final BlockPos destination;
         private final BlockState expectedState;
@@ -698,8 +938,8 @@ public final class MovementGroups {
         ) {
             this.group = group;
             this.identity = identity;
-            this.source = source;
-            this.destination = destination;
+            this.source = source.immutable();
+            this.destination = destination.immutable();
             this.expectedState = expectedState;
         }
 
@@ -714,13 +954,5 @@ public final class MovementGroups {
         public BlockPos destination() {
             return destination;
         }
-    }
-
-    private record MoveSnapshot(
-            BlockPos source,
-            Block expectedBlock,
-            List<ScheduledTick<Block>> scheduledTicks,
-            String tickMode
-    ) {
     }
 }
