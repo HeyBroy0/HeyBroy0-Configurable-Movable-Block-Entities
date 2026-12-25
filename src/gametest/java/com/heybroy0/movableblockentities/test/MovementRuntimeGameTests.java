@@ -9,6 +9,8 @@ import net.fabricmc.fabric.api.gametest.v1.CustomTestMethodInvoker;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.item.Items;
@@ -108,48 +110,40 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
     public void adjacentPistonGroupsDoNotDropRailsBeforeSlimeSupportLands(GameTestHelper context) {
         configureMovableBlock(RAIL_ID);
 
-        BlockPos firstPiston = new BlockPos(1, 1, 3);
-        BlockPos secondPiston = new BlockPos(4, 1, 3);
-        BlockPos firstSlimeSource = new BlockPos(1, 1, 2);
-        BlockPos secondSlimeSource = new BlockPos(4, 1, 2);
-        BlockPos firstRailSource = new BlockPos(1, 2, 2);
-        BlockPos secondRailSource = new BlockPos(4, 2, 2);
-        BlockPos firstSlimeDestination = new BlockPos(1, 1, 1);
-        BlockPos secondSlimeDestination = new BlockPos(4, 1, 1);
-        BlockPos firstRailDestination = new BlockPos(1, 2, 1);
-        BlockPos secondRailDestination = new BlockPos(4, 2, 1);
+        // First move the rail north. Its destination has no support yet.
+        // One tick later, move a slime block east into the position directly
+        // below that rail. These are separate piston transactions which meet
+        // only at their destination.
+        BlockPos railPiston = new BlockPos(3, 2, 3);
+        BlockPos railSource = new BlockPos(3, 2, 2);
+        BlockPos railDestination = new BlockPos(3, 2, 1);
+        BlockPos railSourceSupport = new BlockPos(3, 1, 2);
 
-        for (int x : new int[]{1, 4}) {
-            context.setBlock(new BlockPos(x, 0, 1), Blocks.STONE);
-            context.setBlock(new BlockPos(x, 0, 2), Blocks.STONE);
-            context.setBlock(new BlockPos(x, 0, 3), Blocks.STONE);
-        }
-        context.setBlock(firstPiston, Blocks.PISTON);
-        context.setBlock(secondPiston, Blocks.PISTON);
-        context.setBlock(firstSlimeSource, Blocks.SLIME_BLOCK);
-        context.setBlock(secondSlimeSource, Blocks.SLIME_BLOCK);
-        context.setBlock(firstRailSource, Blocks.RAIL);
-        context.setBlock(secondRailSource, Blocks.RAIL);
-        context.setBlock(new BlockPos(1, 2, 3), Blocks.REDSTONE_BLOCK);
+        BlockPos supportPiston = new BlockPos(1, 1, 1);
+        BlockPos slimeSource = new BlockPos(2, 1, 1);
+        BlockPos slimeDestination = new BlockPos(3, 1, 1);
 
-        // Trigger the second, spatially separate piston one tick later so the
-        // two movement groups overlap while their support-dependent rails land.
+        context.setBlock(new BlockPos(1, 0, 1), Blocks.STONE);
+        context.setBlock(new BlockPos(3, 1, 3), Blocks.STONE);
+        context.setBlock(railSourceSupport, Blocks.STONE);
+        context.setBlock(supportPiston,
+                Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.EAST));
+        context.setBlock(railPiston, Blocks.PISTON);
+        context.setBlock(slimeSource, Blocks.SLIME_BLOCK);
+        context.setBlock(railSource, Blocks.RAIL);
+        context.setBlock(new BlockPos(3, 3, 3), Blocks.REDSTONE_BLOCK);
+
         context.runAtTickTime(1, () ->
-                context.setBlock(new BlockPos(4, 2, 3), Blocks.REDSTONE_BLOCK));
+                context.setBlock(new BlockPos(1, 2, 1), Blocks.REDSTONE_BLOCK));
 
         context.runAtTickTime(12, () -> {
             try {
-                context.assertTrue(context.getBlockState(firstSlimeDestination).is(Blocks.SLIME_BLOCK),
-                        "The first slime support must reach its destination.");
-                context.assertTrue(context.getBlockState(secondSlimeDestination).is(Blocks.SLIME_BLOCK),
-                        "The second slime support must reach its destination.");
-                context.assertTrue(context.getBlockState(firstRailDestination).is(Blocks.RAIL),
-                        "The first rail must remain at its destination.");
-                context.assertTrue(context.getBlockState(secondRailDestination).is(Blocks.RAIL),
-                        "The second rail must remain at its destination.");
-                context.assertTrue(!context.getBlockState(firstRailSource).is(Blocks.RAIL)
-                                && !context.getBlockState(secondRailSource).is(Blocks.RAIL),
-                        "Neither source may retain a duplicate rail.");
+                context.assertTrue(context.getBlockState(railDestination).is(Blocks.RAIL),
+                        "The rail must remain at its destination while its support is moving.");
+                context.assertTrue(context.getBlockState(slimeDestination).is(Blocks.SLIME_BLOCK),
+                        "The separately moved slime support must reach the rail destination.");
+                context.assertTrue(!context.getBlockState(railSource).is(Blocks.RAIL),
+                        "The rail source must not retain a duplicate.");
 
                 BlockPos worldOrigin = context.absolutePos(BlockPos.ZERO);
                 AABB testBounds = new AABB(worldOrigin).inflate(8.0);
@@ -158,7 +152,7 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                         .stream()
                         .anyMatch(item -> item.getItem().is(Items.RAIL));
                 context.assertTrue(!railDropExists,
-                        "Moving the support blocks must not drop duplicate rail items.");
+                        "The temporarily unsupported rail must not be dropped as an item.");
                 context.succeed();
             } finally {
                 clearRuntimeConfig();
