@@ -1,10 +1,16 @@
 issues:
 
-blocks set to 'glazed' are still pullable, which means the current implementation attempt is wrong. - It should act like glazed terracotta in vanilla minecraft.
-There are also frozenlib features to implement adhesion correctly.
+blocks set to 'glazed' are pullable by direct sticky piston pull. (fix)
+They are not sticky to slime blocks and are still pushable (good)
 
-Tick Transfer and duplication is not creating the schedule-ticks at the destination. Transfer doesn't erase the original scheduled-ticks. Frozenlib might have something to help.
+Tick Transfer and duplication are not creating the schedule-ticks at the destination. (fix)
+Transfer now erases the original scheduled-ticks (good)
 
-Connected multiblocks like shelves, chests, doors, and beds are now moving together (nice) however shelves and chests seem to be dragging slime and honey with it. There is frozenlib features to implement adhesion correctly.
+Connected multiblocks like shelves, chests, doors, and beds are still moving together (good)
+shelves and chests stopped dragging slime and honey (good)
 
-Doors and beds with their companions moved in the same push group do not survive, blocks that require support like redstone_wire duplicates (broken and then recreated at the destination). The current survival implementation is not correct. Make piston push groups, which is a collection of blocks that belong to the same piston push procedure and should pass or hold survival checks until all blocks have been delivered. The piston push groups should be a saved feature probably by saving the group ID inside the moving_piston block so quitting a world cannot break it.
+Doors and beds with their companions moved in the same push group still do not survive, there are 2 breaks that need to be fixed one when they start moving and another when they stop (fix)
+blocks that require support like redstone_wire stil duplicate (broken and then recreated at the destination). (fix)
+The current survival implementation is still not correct. Make piston push groups, which is a collection of blocks that belong to the same piston push procedure and should pass or hold survival checks until all blocks have been delivered. The piston push groups should be a saved feature probably by saving the group ID inside the moving_piston block so quitting a world cannot break it.
+
+0-ticking fast landing has accidentally increased scope, Multiblock companion 0-ticking for chests, shelves, or incidentally connected blocks via slime or honey, or consecutively pushed normal blocks should not fast land together to preserve vanilla parity, only doors, beds and tall plants since their survival depends on it. However this does confirm that the implemented strategy for companion fast landing works, surviving even 100 consecutive 0-tick extensions. When a block is fast landed it should find its companion and move both into a new piston push group to allow the previous group to continue as normal.
