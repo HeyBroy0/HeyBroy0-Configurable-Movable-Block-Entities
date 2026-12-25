@@ -173,7 +173,7 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
         // The rail is therefore a member of the same movement group as its
         // moving support, rather than being tested as an unrelated block.
         int firstX = 1;
-        int secondX = 5;
+        int secondX = 3;
         for (int x : new int[]{firstX, secondX}) {
             context.setBlock(new BlockPos(x, 0, 3), Blocks.STONE);
             context.setBlock(new BlockPos(x, 0, 2), Blocks.STONE);
@@ -189,8 +189,10 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
         context.runAtTickTime(1, () -> {
             int first = reverseOrder ? secondX : firstX;
             int second = reverseOrder ? firstX : secondX;
-            context.setBlock(new BlockPos(first + 1, 1, 3), Blocks.REDSTONE_BLOCK);
-            context.setBlock(new BlockPos(second + 1, 1, 3), Blocks.REDSTONE_BLOCK);
+            context.setBlock(new BlockPos(first == firstX ? first - 1 : first + 1, 1, 3),
+                    Blocks.REDSTONE_BLOCK);
+            context.setBlock(new BlockPos(second == firstX ? second - 1 : second + 1, 1, 3),
+                    Blocks.REDSTONE_BLOCK);
         });
 
         context.runAtTickTime(12, () -> {
