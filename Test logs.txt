@@ -1,17 +1,17 @@
-issues:
-
 blocks set to 'glazed' are no longer pullable or move with sticky to slime blocks, and are still pushable (good)
+Tick Transfer and duplication are creating the schedule-ticks at the destination. Validated works between world close and reopen (good)
 
-Tick Transfer and duplication are not creating the schedule-ticks at the destination. fix so that the scheduled-ticks are present at the destination once the block arrives so it doesn't count down before it arrived. (to fix, we tried fixing this a couple times yet not working)
-Transfer still erases the original scheduled-ticks and duplicate preserves it. (good)
-I believe tied to the recent change targeting this fix certain updates seem to be suppressed such as an observer being retracted should detect a change. (to fix, diagnosis needed)
+Transfer erases the original scheduled-ticks and duplicate preserves it. (good)
+suppressed update from earlier bug seems fixed. (good)
 
-Connected multiblocks like shelves, chests, doors, and beds are still moving together (good)
+Connected multiblocks like shelves, chests, doors, and beds move together (good)
 shelves and chests stopped dragging slime and honey (good)
-
 Doors and beds with their companions moved in the same push group now survive and survive 0-ticks together, surviving 100 consecutive same tick 0-tick pushes (good)
 blocks that require support like redstone_wire survive and do not duplicate (good)
+A block that requires a platform to survive may still survive after all movement is completed (to fix, probably not caused by recent changes since this was first time test)
 
 0-ticking fast landing scope restored and no issues found. (good)
 Rendering during piston push events look normal for the piston and moving block within and past 64 blocks. (good)
-Ensure all data throughout any procedure or transition is recoverable or saved after closing a world, Test failed at: Joining a world while a piston push was happening gets stuck at "loading terrain..." (to fix, note: I didn't test this from earlier versions so I am not sure what change causes it, I suspect it might be data saved inside moving_piston blocks, diagnosis needed)
+Joining a world during movement no longer gets stuck at "loading terrain..." (good)
+Ensure all data throughout any procedure or transition is recoverable or saved after closing a world (some tests conducted, looks good)
+Detected a minor slow down, see if we can optimize the code.
