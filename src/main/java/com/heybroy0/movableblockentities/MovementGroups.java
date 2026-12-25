@@ -5,6 +5,7 @@ import com.heybroy0.movableblockentities.api.PistonMovementMemberHolder;
 import com.heybroy0.movableblockentities.api.PistonMultiblockHandlers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -30,6 +31,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Tracks each resolver result as a saved piston push group.
@@ -53,19 +55,14 @@ public final class MovementGroups {
     private static final Map<Level, Map<BlockPos, PushMember>> MOVING_BY_DESTINATION = new WeakHashMap<>();
 
     /**
-     * Both the original source and the destination are protected. A position
-     * can be the destination of one pushed block and the source of the next,
-     * so each position maps to a set rather than a single member.
+     * Both the original source and destination are protected. Index by
+     * dimension and position so the overwhelmingly common negative lookup is
+     * lock-free and does not retain Level instances while chunks unload.
+     * Candidate sets are concurrent because lookups happen outside STATE_LOCK;
+     * member lifecycle transitions are still validated under STATE_LOCK.
      */
-    private static final Map<Level, Map<BlockPos, Set<PushMember>>> PRESERVED_POSITIONS =
-            new WeakHashMap<>();
-
-    /**
-     * Fast negative-path guard for the very frequent canSurvive/updateShape
-     * hooks. Most world ticks have no active piston movement to preserve, so
-     * they should not need to acquire STATE_LOCK or touch the weak world map.
-     */
-    private static volatile boolean hasPreservedPositions;
+    private static final Map<PreservationKey, Set<PushMember>> PRESERVED_POSITIONS =
+            new ConcurrentHashMap<>();
 
     /** Active push groups, including members which have already landed. */
     private static final Map<Level, Map<UUID, Group>> GROUPS = new WeakHashMap<>();
@@ -335,19 +332,21 @@ public final class MovementGroups {
      * during source replacement and while the rest of the group is landing.
      */
     public static boolean shouldPreserveMovingMember(Level level, BlockPos position, BlockState state) {
-        if (!hasPreservedPositions) {
+        Set<PushMember> candidates = PRESERVED_POSITIONS.get(
+                new PreservationKey(level.dimension(), position)
+        );
+        if (candidates == null || candidates.isEmpty()) {
             return false;
         }
-        synchronized (STATE_LOCK) {
-            Map<BlockPos, Set<PushMember>> world = PRESERVED_POSITIONS.get(level);
-            Set<PushMember> candidates = world == null ? null : world.get(position);
-            if (candidates == null) {
-                return false;
-            }
 
+        // Only an exact source/destination candidate enters the lifecycle lock.
+        // Ordinary block survival and shape updates remain a lock-free miss,
+        // even while a piston group is active elsewhere in this dimension.
+        synchronized (STATE_LOCK) {
             for (PushMember member : candidates) {
                 if (!member.group.completed && member.expectedState.equals(state)
-                        && member.group.members.get(member.identity.sequence()) == member) {
+                        && member.group.members.get(member.identity.sequence()) == member
+                        && PRESERVED_POSITIONS.get(new PreservationKey(level.dimension(), position)) == candidates) {
                     return true;
                 }
             }
@@ -802,41 +801,30 @@ public final class MovementGroups {
 
     private static void addPreservation(Level level, PushMember member) {
         synchronized (STATE_LOCK) {
-            Map<BlockPos, Set<PushMember>> world =
-                    PRESERVED_POSITIONS.computeIfAbsent(level, ignored -> new HashMap<>());
-            world.computeIfAbsent(member.source, ignored -> new LinkedHashSet<>()).add(member);
-            world.computeIfAbsent(member.destination, ignored -> new LinkedHashSet<>()).add(member);
-            hasPreservedPositions = true;
+            PRESERVED_POSITIONS.computeIfAbsent(
+                    new PreservationKey(level.dimension(), member.source),
+                    ignored -> ConcurrentHashMap.newKeySet()
+            ).add(member);
+            PRESERVED_POSITIONS.computeIfAbsent(
+                    new PreservationKey(level.dimension(), member.destination),
+                    ignored -> ConcurrentHashMap.newKeySet()
+            ).add(member);
         }
     }
 
     private static void removePreservation(Level level, PushMember member) {
-        Map<BlockPos, Set<PushMember>> world = PRESERVED_POSITIONS.get(level);
-        if (world == null) {
-            return;
-        }
-        removePreservedAt(world, member.source, member);
-        removePreservedAt(world, member.destination, member);
-        if (world.isEmpty()) {
-            PRESERVED_POSITIONS.remove(level);
-            if (PRESERVED_POSITIONS.isEmpty()) {
-                hasPreservedPositions = false;
-            }
-        }
+        removePreservedAt(new PreservationKey(level.dimension(), member.source), member);
+        removePreservedAt(new PreservationKey(level.dimension(), member.destination), member);
     }
 
-    private static void removePreservedAt(
-            Map<BlockPos, Set<PushMember>> world,
-            BlockPos position,
-            PushMember member
-    ) {
-        Set<PushMember> members = world.get(position);
+    private static void removePreservedAt(PreservationKey key, PushMember member) {
+        Set<PushMember> members = PRESERVED_POSITIONS.get(key);
         if (members == null) {
             return;
         }
         members.remove(member);
         if (members.isEmpty()) {
-            world.remove(position);
+            PRESERVED_POSITIONS.remove(key, members);
         }
     }
 
@@ -855,6 +843,12 @@ public final class MovementGroups {
             if (groups.isEmpty()) {
                 GROUPS.remove(level);
             }
+        }
+    }
+
+    private record PreservationKey(ResourceKey<Level> dimension, BlockPos position) {
+        private PreservationKey {
+            position = position.immutable();
         }
     }
 
