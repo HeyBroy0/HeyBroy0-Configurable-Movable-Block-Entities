@@ -60,6 +60,13 @@ public final class MovementGroups {
     private static final Map<Level, Map<BlockPos, Set<PushMember>>> PRESERVED_POSITIONS =
             new WeakHashMap<>();
 
+    /**
+     * Fast negative-path guard for the very frequent canSurvive/updateShape
+     * hooks. Most world ticks have no active piston movement to preserve, so
+     * they should not need to acquire STATE_LOCK or touch the weak world map.
+     */
+    private static volatile boolean hasPreservedPositions;
+
     /** Active push groups, including members which have already landed. */
     private static final Map<Level, Map<UUID, Group>> GROUPS = new WeakHashMap<>();
 
@@ -328,6 +335,9 @@ public final class MovementGroups {
      * during source replacement and while the rest of the group is landing.
      */
     public static boolean shouldPreserveMovingMember(Level level, BlockPos position, BlockState state) {
+        if (!hasPreservedPositions) {
+            return false;
+        }
         synchronized (STATE_LOCK) {
             Map<BlockPos, Set<PushMember>> world = PRESERVED_POSITIONS.get(level);
             Set<PushMember> candidates = world == null ? null : world.get(position);
@@ -796,6 +806,7 @@ public final class MovementGroups {
                     PRESERVED_POSITIONS.computeIfAbsent(level, ignored -> new HashMap<>());
             world.computeIfAbsent(member.source, ignored -> new LinkedHashSet<>()).add(member);
             world.computeIfAbsent(member.destination, ignored -> new LinkedHashSet<>()).add(member);
+            hasPreservedPositions = true;
         }
     }
 
@@ -808,6 +819,9 @@ public final class MovementGroups {
         removePreservedAt(world, member.destination, member);
         if (world.isEmpty()) {
             PRESERVED_POSITIONS.remove(level);
+            if (PRESERVED_POSITIONS.isEmpty()) {
+                hasPreservedPositions = false;
+            }
         }
     }
 
