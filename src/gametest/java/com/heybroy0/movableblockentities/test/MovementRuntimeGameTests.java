@@ -50,7 +50,7 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
 
     @GameTest(maxTicks = 50)
     public void configuredMovableWireIsPushedAndReconnects(GameTestHelper context) {
-        configureMovableBlock(REDSTONE_WIRE_ID);
+        configureShapeSensitiveBlocks();
         context.setBlock(new BlockPos(1, 0, 2), Blocks.STONE);
             context.setBlock(new BlockPos(1, 0, 1), Blocks.STONE);
             context.setBlock(new BlockPos(1, 0, 0), Blocks.STONE);
@@ -60,8 +60,7 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
             context.setBlock(new BlockPos(1, 2, 3), Blocks.REDSTONE_BLOCK);
 
         context.runAtTickTime(6, () -> {
-            try {
-                var destination = context.getBlockState(DESTINATION_POS);
+            var destination = context.getBlockState(DESTINATION_POS);
                 context.assertTrue(destination.is(Blocks.REDSTONE_WIRE),
                         "Configured movable redstone wire must reach the destination.");
                 context.assertTrue(!context.getBlockState(SOURCE_POS).is(Blocks.REDSTONE_WIRE),
@@ -71,15 +70,12 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                 context.assertTrue(destination.toString().contains("north=side"),
                         "The moved wire must recalculate its north connection at the destination.");
                 context.succeed();
-            } finally {
-                clearRuntimeConfig();
-            }
         });
     }
 
     @GameTest(maxTicks = 50)
     public void configuredMovableRailRecalculatesItsConnection(GameTestHelper context) {
-        configureMovableBlock(RAIL_ID);
+        configureShapeSensitiveBlocks();
         context.setBlock(new BlockPos(1, 0, 2), Blocks.STONE);
             context.setBlock(new BlockPos(1, 0, 1), Blocks.STONE);
             context.setBlock(new BlockPos(1, 0, 0), Blocks.STONE);
@@ -89,8 +85,7 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
             context.setBlock(new BlockPos(1, 2, 3), Blocks.REDSTONE_BLOCK);
 
         context.runAtTickTime(6, () -> {
-            try {
-                var movedRail = context.getBlockState(DESTINATION_POS);
+            var movedRail = context.getBlockState(DESTINATION_POS);
                 context.assertTrue(movedRail.is(Blocks.RAIL),
                         "Configured movable rail must reach the destination.");
                 context.assertTrue(!context.getBlockState(SOURCE_POS).is(Blocks.RAIL),
@@ -100,15 +95,12 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                 context.assertTrue(movedRail.getValue(RailBlock.SHAPE) == RailShape.NORTH_SOUTH,
                         "The moved rail must recalculate its north-south connection.");
                 context.succeed();
-            } finally {
-                clearRuntimeConfig();
-            }
         });
     }
 
     @GameTest(maxTicks = 60)
     public void adjacentPistonGroupsDoNotDropRailsBeforeSlimeSupportLands(GameTestHelper context) {
-        configureMovableBlock(RAIL_ID);
+        configureShapeSensitiveBlocks();
 
         // First move the rail north. Its destination has no support yet.
         // One tick later, move a slime block east into the position directly
@@ -137,8 +129,7 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                 context.setBlock(new BlockPos(1, 2, 1), Blocks.REDSTONE_BLOCK));
 
         context.runAtTickTime(12, () -> {
-            try {
-                context.assertTrue(context.getBlockState(railDestination).is(Blocks.RAIL),
+            context.assertTrue(context.getBlockState(railDestination).is(Blocks.RAIL),
                         "The rail must remain at its destination while its support is moving.");
                 context.assertTrue(context.getBlockState(slimeDestination).is(Blocks.SLIME_BLOCK),
                         "The separately moved slime support must reach the rail destination.");
@@ -154,21 +145,22 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                 context.assertTrue(!railDropExists,
                         "The temporarily unsupported rail must not be dropped as an item.");
                 context.succeed();
-            } finally {
-                clearRuntimeConfig();
-            }
         });
     }
 
-    private static void configureMovableBlock(String blockId) {
-        RuntimeConfigCache.BlockSettings settings = new RuntimeConfigCache.BlockSettings(
-                blockId, "MOVABLE", "VANILLA", 1, "VANILLA", "OUTLINE",
+    private static void configureShapeSensitiveBlocks() {
+        RuntimeConfigCache.BlockSettings wireSettings = new RuntimeConfigCache.BlockSettings(
+                REDSTONE_WIRE_ID, "MOVABLE", "VANILLA", 1, "VANILLA", "OUTLINE",
                 3, 2, "AUTO", "AUTO", Map.of(), null);
-        writeRuntimeConfig(Map.of(blockId, settings));
-    }
-
-    private static void clearRuntimeConfig() {
-        writeRuntimeConfig(Map.of());
+        RuntimeConfigCache.BlockSettings railSettings = new RuntimeConfigCache.BlockSettings(
+                RAIL_ID, "MOVABLE", "VANILLA", 1, "VANILLA", "OUTLINE",
+                3, 2, "AUTO", "AUTO", Map.of(), null);
+        // GameTests in the same batch share one server config directory. Keep
+        // both entries enabled and do not clear the file from individual tests.
+        writeRuntimeConfig(Map.of(
+                REDSTONE_WIRE_ID, wireSettings,
+                RAIL_ID, railSettings
+        ));
     }
 
     private static void writeRuntimeConfig(Map<String, RuntimeConfigCache.BlockSettings> settings) {
