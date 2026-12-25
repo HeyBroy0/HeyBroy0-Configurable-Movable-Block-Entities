@@ -15,9 +15,15 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.item.Items;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.ObserverBlock;
 import net.minecraft.world.level.block.RailBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.RailShape;
+import net.minecraft.world.item.Item;
 
 import com.heybroy0.movableblockentities.core.RuntimeConfigCache;
 
@@ -96,6 +102,273 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                         "The moved rail must recalculate its north-south connection.");
                 context.succeed();
         });
+    }
+
+
+    @GameTest(maxTicks = 50)
+    public void configuredMovableDoorPairMovesTogetherWhenDestinationIsSupported(GameTestHelper context) {
+        runDoorMovementTest(context, true);
+    }
+
+    @GameTest(maxTicks = 50)
+    public void configuredMovableDoorPairIsRemovedWhenDestinationIsUnsupported(GameTestHelper context) {
+        runDoorMovementTest(context, false);
+    }
+
+    private static void runDoorMovementTest(GameTestHelper context, boolean destinationSupported) {
+        configureShapeSensitiveBlocks();
+
+        BlockPos piston = new BlockPos(3, 2, 4);
+        BlockPos sourceLower = new BlockPos(3, 2, 3);
+        BlockPos sourceUpper = new BlockPos(3, 3, 3);
+        BlockPos destinationLower = new BlockPos(3, 2, 2);
+        BlockPos destinationUpper = new BlockPos(3, 3, 2);
+
+        context.setBlock(new BlockPos(3, 1, 4), Blocks.STONE);
+        context.setBlock(new BlockPos(3, 1, 3), Blocks.STONE);
+        if (destinationSupported) {
+            context.setBlock(new BlockPos(3, 1, 2), Blocks.STONE);
+        }
+        context.setBlock(piston,
+                Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.NORTH));
+
+        BlockState lower = Blocks.OAK_DOOR.defaultBlockState()
+                .setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER);
+        BlockState upper = lower.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER);
+        context.setBlock(sourceLower, lower);
+        context.setBlock(sourceUpper, upper);
+        context.setBlock(new BlockPos(3, 3, 4), Blocks.REDSTONE_BLOCK);
+
+        context.runAtTickTime(10, () -> {
+            context.assertTrue(!context.getBlockState(sourceLower).is(Blocks.OAK_DOOR)
+                            && !context.getBlockState(sourceUpper).is(Blocks.OAK_DOOR),
+                    "The door source halves must not remain after movement.");
+
+            if (destinationSupported) {
+                BlockState actualLower = context.getBlockState(destinationLower);
+                BlockState actualUpper = context.getBlockState(destinationUpper);
+                context.assertTrue(actualLower.is(Blocks.OAK_DOOR)
+                                && actualLower.getValue(DoorBlock.HALF) == DoubleBlockHalf.LOWER,
+                        "The lower door half must land at the supported destination: " + actualLower);
+                context.assertTrue(actualUpper.is(Blocks.OAK_DOOR)
+                                && actualUpper.getValue(DoorBlock.HALF) == DoubleBlockHalf.UPPER,
+                        "The upper door half must land with its companion: " + actualUpper);
+                context.assertTrue(countItemDrops(context, Items.OAK_DOOR) == 0,
+                        "A supported door pair must not produce a door item drop.");
+            } else {
+                context.assertTrue(!context.getBlockState(destinationLower).is(Blocks.OAK_DOOR)
+                                && !context.getBlockState(destinationUpper).is(Blocks.OAK_DOOR),
+                        "An unsupported landed door must be removed as a complete pair, not left orphaned.");
+                context.assertTrue(countItemDrops(context, Items.OAK_DOOR) == 1,
+                        "An unsupported door pair should produce exactly one door item.");
+            }
+            context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = 50)
+    public void configuredMovableCarpetSurvivesWhenDestinationIsSupported(GameTestHelper context) {
+        runCarpetMovementTest(context, true);
+    }
+
+    @GameTest(maxTicks = 50)
+    public void configuredMovableCarpetDropsWhenDestinationIsUnsupported(GameTestHelper context) {
+        runCarpetMovementTest(context, false);
+    }
+
+    private static void runCarpetMovementTest(GameTestHelper context, boolean destinationSupported) {
+        configureShapeSensitiveBlocks();
+
+        BlockPos piston = new BlockPos(3, 2, 4);
+        BlockPos source = new BlockPos(3, 2, 3);
+        BlockPos destination = new BlockPos(3, 2, 2);
+        context.setBlock(new BlockPos(3, 1, 4), Blocks.STONE);
+        context.setBlock(new BlockPos(3, 1, 3), Blocks.STONE);
+        if (destinationSupported) {
+            context.setBlock(new BlockPos(3, 1, 2), Blocks.STONE);
+        }
+        context.setBlock(piston,
+                Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.NORTH));
+        context.setBlock(source, Blocks.WHITE_CARPET);
+        context.setBlock(new BlockPos(3, 3, 4), Blocks.REDSTONE_BLOCK);
+
+        context.runAtTickTime(10, () -> {
+            context.assertTrue(!context.getBlockState(source).is(Blocks.WHITE_CARPET),
+                    "The carpet source must not retain a second copy.");
+            if (destinationSupported) {
+                context.assertTrue(context.getBlockState(destination).is(Blocks.WHITE_CARPET),
+                        "Configured movable carpet must survive on destination support.");
+                context.assertTrue(countItemDrops(context, Items.WHITE_CARPET) == 0,
+                        "Supported carpet must not drop as an item.");
+            } else {
+                context.assertTrue(!context.getBlockState(destination).is(Blocks.WHITE_CARPET),
+                        "Carpet at an unsupported destination must be removed after landing.");
+                context.assertTrue(countItemDrops(context, Items.WHITE_CARPET) == 1,
+                        "Unsupported carpet must produce exactly one carpet item.");
+            }
+            context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = 60)
+    public void configuredMovableRailCornerWithObserverSurvivesEastBranchUpdates(GameTestHelper context) {
+        runObserverCornerShapeTest(context, Blocks.RAIL, Items.RAIL, false);
+    }
+
+    @GameTest(maxTicks = 60)
+    public void configuredMovableRailCornerWithObserverSurvivesWestBranchUpdates(GameTestHelper context) {
+        runObserverCornerShapeTest(context, Blocks.RAIL, Items.RAIL, true);
+    }
+
+    @GameTest(maxTicks = 60)
+    public void configuredMovableWireCornerWithObserverSurvivesEastBranchUpdates(GameTestHelper context) {
+        runObserverCornerShapeTest(context, Blocks.REDSTONE_WIRE, Items.REDSTONE, false);
+    }
+
+    @GameTest(maxTicks = 60)
+    public void configuredMovableWireCornerWithObserverSurvivesWestBranchUpdates(GameTestHelper context) {
+        runObserverCornerShapeTest(context, Blocks.REDSTONE_WIRE, Items.REDSTONE, true);
+    }
+
+    /**
+     * Reproduces the rail/wire corner on a three-slime L. The observer sits
+     * directly below the middle slime block, facing upward at that block.
+     * Moving the slime L must carry all three shape-sensitive blocks and the
+     * observer. The post-landing shape recomputations are deliberately issued
+     * in opposite orders by the mirrored test variants, within one game tick.
+     */
+    private static void runObserverCornerShapeTest(
+            GameTestHelper context, Block carriedBlock, Item droppedItem, boolean mirror
+    ) {
+        configureShapeSensitiveBlocks();
+
+        BlockPos piston = new BlockPos(3, 2, 4);
+        BlockPos middleSlime = new BlockPos(3, 2, 3);
+        BlockPos forwardSlime = middleSlime.relative(Direction.NORTH);
+        Direction branchDirection = mirror ? Direction.WEST : Direction.EAST;
+        BlockPos branchSlime = middleSlime.relative(branchDirection);
+
+        BlockPos middleShape = middleSlime.above();
+        BlockPos forwardShape = forwardSlime.above();
+        BlockPos branchShape = branchSlime.above();
+
+        BlockPos observerSource = middleSlime.below();
+        BlockPos observerDestination = observerSource.relative(Direction.NORTH);
+
+        context.setBlock(new BlockPos(3, 1, 4), Blocks.STONE);
+        context.setBlock(piston,
+                Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.NORTH));
+
+        // Slime blocks form an L. One branch extends in the piston direction;
+        // the other branch is mirrored between the two test variants.
+        context.setBlock(middleSlime, Blocks.SLIME_BLOCK);
+        context.setBlock(forwardSlime, Blocks.SLIME_BLOCK);
+        context.setBlock(branchSlime, Blocks.SLIME_BLOCK);
+        context.setBlock(observerSource,
+                Blocks.OBSERVER.defaultBlockState().setValue(ObserverBlock.FACING, Direction.UP));
+
+        if (carriedBlock == Blocks.RAIL) {
+            RailShape corner = mirror ? RailShape.NORTH_WEST : RailShape.NORTH_EAST;
+            context.setBlock(middleShape,
+                    Blocks.RAIL.defaultBlockState().setValue(RailBlock.SHAPE, corner));
+            context.setBlock(forwardShape,
+                    Blocks.RAIL.defaultBlockState().setValue(RailBlock.SHAPE, RailShape.NORTH_SOUTH));
+            context.setBlock(branchShape,
+                    Blocks.RAIL.defaultBlockState().setValue(RailBlock.SHAPE, RailShape.EAST_WEST));
+        } else {
+            context.setBlock(middleShape, Blocks.REDSTONE_WIRE);
+            context.setBlock(forwardShape, Blocks.REDSTONE_WIRE);
+            context.setBlock(branchShape, Blocks.REDSTONE_WIRE);
+        }
+
+        context.setBlock(new BlockPos(3, 3, 4), Blocks.REDSTONE_BLOCK);
+
+        context.runAtTickTime(9, () -> {
+            // Recalculate the moved shape-sensitive blocks in a deterministic
+            // order. The mirrored case reverses the branch/forward order but
+            // all callbacks are still executed in this same game tick.
+            if (mirror) {
+                recalculateShape(context, branchShape.relative(Direction.NORTH));
+                recalculateShape(context, forwardShape.relative(Direction.NORTH));
+                recalculateShape(context, middleShape.relative(Direction.NORTH));
+            } else {
+                recalculateShape(context, middleShape.relative(Direction.NORTH));
+                recalculateShape(context, forwardShape.relative(Direction.NORTH));
+                recalculateShape(context, branchShape.relative(Direction.NORTH));
+            }
+            context.getLevel().updateNeighborsAt(
+                    middleSlime.relative(Direction.NORTH), Blocks.SLIME_BLOCK
+            );
+        });
+
+        context.runAtTickTime(12, () -> {
+            BlockPos movedMiddleSlime = middleSlime.relative(Direction.NORTH);
+            BlockPos movedForwardSlime = forwardSlime.relative(Direction.NORTH);
+            BlockPos movedBranchSlime = branchSlime.relative(Direction.NORTH);
+
+            BlockPos movedMiddleShape = middleShape.relative(Direction.NORTH);
+            BlockPos movedForwardShape = forwardShape.relative(Direction.NORTH);
+            BlockPos movedBranchShape = branchShape.relative(Direction.NORTH);
+
+            context.assertTrue(context.getBlockState(movedMiddleSlime).is(Blocks.SLIME_BLOCK)
+                            && context.getBlockState(movedForwardSlime).is(Blocks.SLIME_BLOCK)
+                            && context.getBlockState(movedBranchSlime).is(Blocks.SLIME_BLOCK),
+                    "All three slime blocks must reach the L-shaped destination.");
+            context.assertTrue(context.getBlockState(movedMiddleShape).is(carriedBlock)
+                            && context.getBlockState(movedForwardShape).is(carriedBlock)
+                            && context.getBlockState(movedBranchShape).is(carriedBlock),
+                    "All three shape-sensitive blocks must reach the destination; actual="
+                            + context.getBlockState(movedMiddleShape) + ", "
+                            + context.getBlockState(movedForwardShape) + ", "
+                            + context.getBlockState(movedBranchShape));
+            context.assertTrue(context.getBlockState(observerDestination).is(Blocks.OBSERVER),
+                    "The observer underneath the middle slime block must move with the assembly.");
+            context.assertTrue(context.getBlockState(observerSource).isAir(),
+                    "The observer source must not retain a second copy.");
+
+            // These two positions are source-only; the forward source overlaps
+            // the middle block's destination after the one-block translation.
+            context.assertTrue(context.getBlockState(middleShape).isAir()
+                            && context.getBlockState(branchShape).isAir(),
+                    "The original middle and branch shape positions must be empty.");
+
+            if (carriedBlock == Blocks.RAIL) {
+                RailShape expected = mirror ? RailShape.NORTH_WEST : RailShape.NORTH_EAST;
+                RailShape actual = context.getBlockState(movedMiddleShape).getValue(RailBlock.SHAPE);
+                context.assertTrue(actual == expected,
+                        "The middle rail must retain the expected corner connection; expected="
+                                + expected + ", actual=" + actual);
+            } else {
+                String wireState = context.getBlockState(movedMiddleShape).toString();
+                String branchProperty = mirror ? "west=side" : "east=side";
+                context.assertTrue(wireState.contains("north=side") && wireState.contains(branchProperty),
+                        "The moved middle wire must reconnect to both corner branches: " + wireState);
+            }
+
+            context.assertTrue(countItemDrops(context, droppedItem) == 0,
+                    "The observer-triggered corner update must not create a duplicate item drop for "
+                            + carriedBlock + "; mirror=" + mirror);
+            context.assertTrue(countItemDrops(context, Items.OBSERVER) == 0,
+                    "The observer must not be dropped while its slime-supported assembly moves.");
+            context.succeed();
+        });
+    }
+
+    private static void recalculateShape(GameTestHelper context, BlockPos position) {
+        BlockState state = context.getBlockState(position);
+        if (state.isAir()) {
+            return;
+        }
+        BlockState updated = Block.updateFromNeighbourShapes(state, context.getLevel(), position);
+        Block.updateOrDestroy(state, updated, context.getLevel(), position, Block.UPDATE_ALL);
+    }
+
+    private static long countItemDrops(GameTestHelper context, Item item) {
+        BlockPos origin = context.absolutePos(BlockPos.ZERO);
+        AABB bounds = new AABB(origin).inflate(8.0);
+        return context.getLevel().getEntitiesOfClass(ItemEntity.class, bounds).stream()
+                .filter(entity -> entity.getItem().is(item))
+                .count();
     }
 
     @GameTest(maxTicks = 60)
@@ -177,18 +450,26 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
     }
 
     private static void configureShapeSensitiveBlocks() {
-        RuntimeConfigCache.BlockSettings wireSettings = new RuntimeConfigCache.BlockSettings(
-                REDSTONE_WIRE_ID, "MOVABLE", "VANILLA", 1, "VANILLA", "OUTLINE",
-                3, 2, "AUTO", "AUTO", Map.of(), null);
-        RuntimeConfigCache.BlockSettings railSettings = new RuntimeConfigCache.BlockSettings(
-                RAIL_ID, "MOVABLE", "VANILLA", 1, "VANILLA", "OUTLINE",
-                3, 2, "AUTO", "AUTO", Map.of(), null);
+        RuntimeConfigCache.BlockSettings wireSettings = movableSettings(REDSTONE_WIRE_ID);
+        RuntimeConfigCache.BlockSettings railSettings = movableSettings(RAIL_ID);
+        RuntimeConfigCache.BlockSettings doorSettings = movableSettings("minecraft:oak_door");
+        RuntimeConfigCache.BlockSettings carpetSettings = movableSettings("minecraft:white_carpet");
         // GameTests in the same batch share one server config directory. Keep
-        // both entries enabled and do not clear the file from individual tests.
+        // every setting used by the suite in the file; individual tests write
+        // the same complete map rather than replacing one another's entries.
         writeRuntimeConfig(Map.of(
                 REDSTONE_WIRE_ID, wireSettings,
-                RAIL_ID, railSettings
+                RAIL_ID, railSettings,
+                "minecraft:oak_door", doorSettings,
+                "minecraft:white_carpet", carpetSettings
         ));
+    }
+
+    private static RuntimeConfigCache.BlockSettings movableSettings(String blockId) {
+        return new RuntimeConfigCache.BlockSettings(
+                blockId, "MOVABLE", "VANILLA", 1, "VANILLA", "OUTLINE",
+                3, 2, "AUTO", "AUTO", Map.of(), null
+        );
     }
 
     private static void writeRuntimeConfig(Map<String, RuntimeConfigCache.BlockSettings> settings) {
