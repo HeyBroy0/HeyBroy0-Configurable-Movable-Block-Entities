@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "movable_block_entities_test",
+  "version": "1.0.0",
+  "name": "Movable Block Entities GameTests",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": [
+      "com.heybroy0.movableblockentities.test.MovementRuntimeGameTests"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "fabric-api": "*",
+    "movable_block_entities": "*"
+  }
+}
