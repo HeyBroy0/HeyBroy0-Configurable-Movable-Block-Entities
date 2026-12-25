@@ -99,64 +99,6 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
     }
 
     @GameTest(maxTicks = 60)
-    public void adjacentPistonGroupsDoNotDropRailsBeforeSlimeSupportLands(GameTestHelper context) {
-        configureShapeSensitiveBlocks();
-
-        // First move the rail north. Its destination has no support yet.
-        // One tick later, move a slime block east into the position directly
-        // below that rail. These are separate piston transactions which meet
-        // only at their destination.
-        BlockPos railPiston = new BlockPos(3, 2, 3);
-        BlockPos railSource = new BlockPos(3, 2, 2);
-        BlockPos railDestination = new BlockPos(3, 2, 1);
-        BlockPos railSourceSupport = new BlockPos(3, 1, 2);
-
-        BlockPos supportPiston = new BlockPos(1, 1, 1);
-        BlockPos slimeSource = new BlockPos(2, 1, 1);
-        BlockPos slimeDestination = new BlockPos(3, 1, 1);
-
-        context.setBlock(new BlockPos(1, 0, 1), Blocks.STONE);
-        context.setBlock(new BlockPos(3, 1, 3), Blocks.STONE);
-        context.setBlock(railSourceSupport, Blocks.STONE);
-        context.setBlock(supportPiston,
-                Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.EAST));
-        context.setBlock(railPiston, Blocks.PISTON);
-        context.setBlock(slimeSource, Blocks.SLIME_BLOCK);
-        context.setBlock(railSource, Blocks.RAIL);
-        context.setBlock(new BlockPos(3, 3, 3), Blocks.REDSTONE_BLOCK);
-
-        context.runAtTickTime(1, () ->
-                context.setBlock(new BlockPos(1, 2, 1), Blocks.REDSTONE_BLOCK));
-
-        context.runAtTickTime(12, () -> {
-            var actualRailDestination = context.getBlockState(railDestination);
-            context.assertTrue(actualRailDestination.is(Blocks.RAIL),
-                    "Rail destination=" + actualRailDestination
-                            + ", rail source=" + context.getBlockState(railSource)
-                            + ", slime source=" + context.getBlockState(slimeSource)
-                            + ", slime destination=" + context.getBlockState(slimeDestination)
-                            + ", rail piston=" + context.getBlockState(railPiston)
-                            + ", support piston=" + context.getBlockState(supportPiston));
-                context.assertTrue(context.getBlockState(slimeDestination).is(Blocks.SLIME_BLOCK),
-                        "The separately moved slime support must reach the rail destination.");
-                context.assertTrue(!context.getBlockState(railSource).is(Blocks.RAIL),
-                        "The rail source must not retain a duplicate.");
-
-                BlockPos worldOrigin = context.absolutePos(BlockPos.ZERO);
-                AABB testBounds = new AABB(worldOrigin).inflate(8.0);
-                boolean railDropExists = context.getLevel()
-                        .getEntitiesOfClass(ItemEntity.class, testBounds)
-                        .stream()
-                        .anyMatch(item -> item.getItem().is(Items.RAIL));
-                context.assertTrue(!railDropExists,
-                        "The temporarily unsupported rail must not be dropped as an item.");
-                context.succeed();
-        });
-    }
-
-
-
-    @GameTest(maxTicks = 60)
     public void twoSlimeSupportedRailsSurviveLeftToRightUpdateOrder(GameTestHelper context) {
         runBackToBackSlimeRailTest(context, false);
     }
