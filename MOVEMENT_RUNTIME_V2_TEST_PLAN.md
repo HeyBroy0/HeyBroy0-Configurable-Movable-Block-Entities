@@ -43,6 +43,8 @@ The GUI describes this as **Push cost (1 / n)**. Keep all blocks in each line co
 | GRP-02 | Move support-dependent redstone wire with the support block in the same push. | The wire survives the transition and exists only at the destination. |
 | GRP-03 | Retract or move an observer while its surrounding blocks are changing. | Observer state/neighbor updates are not suppressed by group survival protection. |
 | GRP-04 | Repeat the door/bed same-tick and zero-tick cases many times, including a run of 100 repetitions. | No missing halves, duplicates, or blocks stranded at the source. |
+| GRP-05 | Move carpet from a supported platform so it lands without support. Test both piston push and sticky-piston pull. | Once the entire movement group has landed, the unsupported carpet is removed; it is not kept alive by stale movement protection. |
+| GRP-06 | Move a door with both halves supported at the destination, then repeat with the destination support removed. Test push and pull. | A supported door remains intact with both halves. An unsupported door is removed through normal block-shape updates, with no orphaned half. |
 
 ## 5. Scheduled ticks
 
@@ -65,6 +67,7 @@ Use an observer or another block that has a pending scheduled block tick and is 
 | SAVE-03 | Save after one member has landed while another member in the same group is still moving. | The landed member's survival state and the remaining member's movement state are both recovered. |
 | PERF-01 | Test a long line at the maximum allowed weighted cost, then repeat with a branching sticky structure. | No partial movement, duplication, or unusual frame/tick stalls. |
 | PERF-02 | Repeat a representative piston sequence many times with observers, storage blocks, and multiblocks nearby. | No progressive slowdown, stale group protection, or lingering moving-piston entities. |
+| PERF-03 | Run the automated core benchmark on the same Java runtime used for the build. Compare the vanilla-equivalent 12-block counter with the modded exact-rational 1/1 cost accumulator. | The CSV records warmup-free measurement rounds, nanoseconds per operation, and operations per second. Treat results as a microbenchmark, not a full-world or end-to-end piston tick measurement. |
 
 ## 7. Features intentionally not covered as passing runtime behavior
 

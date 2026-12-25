@@ -23,6 +23,24 @@ tasks.withType(Test).configureEach {
     useJUnitPlatform()
 }
 
+// Isolated microbenchmarks compare the vanilla 12-block counting path with
+// the modded exact-rational push-cost path without adding benchmark dependencies.
+sourceSets {
+    benchmark {
+        java.srcDir 'src/benchmark/java'
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += output + compileClasspath
+    }
+}
+
+tasks.register('benchmark', JavaExec) {
+    group = 'verification'
+    description = 'Measures vanilla-equivalent and modded push-cost checks.'
+    dependsOn tasks.named('benchmarkClasses')
+    classpath = sourceSets.benchmark.runtimeClasspath
+    mainClass = 'com.heybroy0.movableblockentities.core.MovementPerformanceBenchmark'
+}
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(25)

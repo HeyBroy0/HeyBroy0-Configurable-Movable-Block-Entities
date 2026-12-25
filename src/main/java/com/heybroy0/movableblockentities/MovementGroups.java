@@ -533,12 +533,24 @@ public final class MovementGroups {
                 }
 
                 BlockState landedState = level.getBlockState(completed.destination);
-                // Neighbor updates may legitimately change properties such as
-                // rail shape or redstone-wire connections while preserving the
-                // block itself. Notify neighbors for the landed block identity,
-                // not only for an exact pre-move state match.
                 if (landedState.getBlock() == completed.expectedState.getBlock()) {
-                    level.updateNeighborsAt(completed.destination, landedState.getBlock());
+                    // Re-run the landed block's own neighbour-shape checks only
+                    // after every group member has arrived and preservation has
+                    // been released. Merely notifying adjacent blocks does not
+                    // revalidate blocks such as carpet and doors themselves.
+                    BlockState revalidated = Block.updateFromNeighbourShapes(
+                            landedState, level, completed.destination
+                    );
+                    Block.updateOrDestroy(
+                            landedState, revalidated, level, completed.destination, Block.UPDATE_ALL
+                    );
+
+                    // Preserve the normal neighbour-change notification for
+                    // redstone and other blocks that observe this position.
+                    BlockState afterRevalidation = level.getBlockState(completed.destination);
+                    if (afterRevalidation.getBlock() == completed.expectedState.getBlock()) {
+                        level.updateNeighborsAt(completed.destination, afterRevalidation.getBlock());
+                    }
                 }
             }
         }

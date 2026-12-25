@@ -34,6 +34,17 @@ jobs:
       - name: Build complete Fabric mod
         run: ./gradlew --no-daemon clean build
 
+      - name: Run vanilla-versus-modded push-cost benchmark
+        run: ./gradlew --no-daemon :core:benchmark
+
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: movement-performance-benchmark
+          path: core/build/reports/benchmarks/movement-performance.csv
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload core and mod jars
         uses: actions/upload-artifact@v4
         with:

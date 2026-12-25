@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Collections;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,6 +21,17 @@ class PushCostCalculatorTest {
 
         assertTrue(costs.isWithinCapacity());
         assertFalse(costs.add(1), "The thirteenth vanilla-cost block should exceed capacity");
+    }
+
+    @Test
+    void vanillaUnitCostsMatchTheVanillaTwelveBlockLimitAcrossBoundaryRange() {
+        for (int blockCount = 0; blockCount <= 32; blockCount++) {
+            assertEquals(blockCount <= 12,
+                    PushCostCalculator.isWithinCapacity(
+                            Collections.nCopies(blockCount, 1), 12
+                    ),
+                    "Unit-cost movement should match the vanilla limit for " + blockCount + " blocks");
+        }
     }
 
     @Test
