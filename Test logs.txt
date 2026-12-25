@@ -8,7 +8,8 @@ Connected multiblocks like shelves, chests, doors, and beds move together (good)
 shelves and chests stopped dragging slime and honey (good)
 Doors and beds with their companions moved in the same push group now survive and survive 0-ticks together, surviving 100 consecutive same tick 0-tick pushes (good)
 blocks that require support like redstone_wire survive and do not duplicate (good)
-A block that requires a platform to survive may still survive after all movement is completed (to fix, probably not caused by recent changes since this was first time test)
+
+A block that requires a platform to survive may still survive after all movement is completed (to fix, probably not caused by recent changes since this was first time test) was not fixed by targetted change.
 
 0-ticking fast landing scope restored and no issues found. (good)
 Rendering during piston push events look normal for the piston and moving block within and past 64 blocks. (good)
