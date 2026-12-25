@@ -66,8 +66,8 @@ class PushCostCalculatorTest {
         assertTrue(costs.add(Integer.MAX_VALUE));
         assertTrue(costs.add(Integer.MAX_VALUE));
         assertTrue(costs.add(Integer.MAX_VALUE));
-        assertTrue(costs.add(1));
-        assertTrue(costs.isWithinCapacity());
+        assertFalse(costs.add(1));
+        assertFalse(costs.isWithinCapacity());
     }
 
     @Test
