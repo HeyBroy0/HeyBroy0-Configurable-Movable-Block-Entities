@@ -13,6 +13,8 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.PistonBaseBlock;
 import net.minecraft.world.level.block.RedStoneWireBlock;
+import net.minecraft.world.level.block.RailBlock;
+import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.level.block.state.properties.RedstoneSide;
 
 import com.heybroy0.movableblockentities.core.RuntimeConfigCache;
@@ -23,6 +25,7 @@ import com.heybroy0.movableblockentities.core.RuntimeConfigCache;
  */
 public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
     private static final String REDSTONE_WIRE_ID = "minecraft:redstone_wire";
+    private static final String RAIL_ID = "minecraft:rail";
 
     @GameTest(maxTicks = 40)
     public void pistonMovesOneBlockWithoutLeavingASecondCopy(GameTestHelper context) {
@@ -75,9 +78,44 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
         });
     }
 
+    @GameTest(maxTicks = 50)
+    public void configuredMovableRailRecalculatesItsConnection(GameTestHelper context) {
+        configureMovableBlock(RAIL_ID);
+
+        context.setBlock(1, 0, 0, Blocks.STONE);
+        context.setBlock(2, 0, 0, Blocks.STONE);
+        context.setBlock(3, 0, 0, Blocks.STONE);
+        context.setBlock(0, 1, 0, Blocks.PISTON.defaultBlockState()
+                .setValue(PistonBaseBlock.FACING, Direction.EAST));
+        context.setBlock(1, 1, 0, Blocks.RAIL);
+        context.setBlock(3, 1, 0, Blocks.RAIL);
+        context.setBlock(0, 2, 0, Blocks.REDSTONE_BLOCK);
+
+        context.runAtTickTime(6, () -> {
+            try {
+                var movedRail = context.getBlockState(2, 1, 0);
+                context.assertTrue(movedRail.is(Blocks.RAIL),
+                        "Configured movable rail must reach the destination.");
+                context.assertTrue(!context.getBlockState(1, 1, 0).is(Blocks.RAIL),
+                        "The rail source must not retain a duplicate.");
+                context.assertTrue(context.getBlockState(3, 1, 0).is(Blocks.RAIL),
+                        "The neighboring rail must remain present.");
+                context.assertTrue(movedRail.getValue(RailBlock.SHAPE) == RailShape.EAST_WEST,
+                        "The moved rail must recalculate its east-west connection.");
+                context.succeed();
+            } finally {
+                clearRuntimeConfig();
+            }
+        });
+    }
+
     private static void configureMovableWire() {
+        configureMovableBlock(REDSTONE_WIRE_ID);
+    }
+
+    private static void configureMovableBlock(String blockId) {
         RuntimeConfigCache.BlockSettings settings = new RuntimeConfigCache.BlockSettings(
-                REDSTONE_WIRE_ID,
+                blockId,
                 "MOVABLE",
                 "VANILLA",
                 1,
@@ -90,7 +128,7 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                 Map.of(),
                 null
         );
-        writeRuntimeConfig(Map.of(REDSTONE_WIRE_ID, settings));
+        writeRuntimeConfig(Map.of(blockId, settings));
     }
 
     private static void clearRuntimeConfig() {
