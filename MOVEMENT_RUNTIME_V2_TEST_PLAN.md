@@ -45,6 +45,7 @@ The GUI describes this as **Push cost (1 / n)**. Keep all blocks in each line co
 | GRP-04 | Repeat the door/bed same-tick and zero-tick cases many times, including a run of 100 repetitions. | No missing halves, duplicates, or blocks stranded at the source. |
 | GRP-05 | Move carpet from a supported platform so it lands without support. Test both piston push and sticky-piston pull. | Once the entire movement group has landed, the unsupported carpet is removed; it is not kept alive by stale movement protection. |
 | GRP-06 | Move a door with both halves supported at the destination, then repeat with the destination support removed. Test push and pull. | A supported door remains intact with both halves. An unsupported door is removed through normal block-shape updates, with no orphaned half. |
+| GRP-07 | Place two support-dependent blocks, each directly above its own slime block. Trigger the two support/slime movements one immediately after the other (same tick if the test rig permits; otherwise consecutive ticks), so both blocks are in flight/landing while neighbor shape updates overlap. Repeat the sequence 100 times from the same clean snapshot. | Each block exists exactly once at its intended destination. No dropped-item entity is created for either block, and neither block is removed/recreated in a way that leaves both a drop and a destination block. Record the first shape update that causes any drop. |
 
 ## 5. Scheduled ticks
 
