@@ -13,9 +13,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RailBlock;
-import net.minecraft.world.level.block.state.BlockStateProperties;
+import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.properties.RailShape;
-import net.minecraft.world.level.block.state.properties.RedstoneSide;
 
 import com.heybroy0.movableblockentities.core.RuntimeConfigCache;
 
@@ -30,7 +29,7 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
     @GameTest(maxTicks = 40)
     public void pistonMovesOneBlockWithoutLeavingASecondCopy(GameTestHelper context) {
         context.setBlock(new BlockPos(0, 1, 0), Blocks.PISTON.defaultBlockState()
-                .setValue(BlockStateProperties.FACING, Direction.EAST));
+                .setValue(PistonBaseBlock.FACING, Direction.EAST));
         context.setBlock(new BlockPos(1, 1, 0), Blocks.STONE);
         context.setBlock(new BlockPos(0, 2, 0), Blocks.REDSTONE_BLOCK);
 
@@ -54,11 +53,11 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
         context.setBlock(new BlockPos(1, 0, 0), Blocks.STONE);
         context.setBlock(new BlockPos(2, 0, 0), Blocks.STONE);
         context.setBlock(new BlockPos(3, 0, 0), Blocks.STONE);
-        context.setBlock(0, 1, 0, Blocks.PISTON.defaultBlockState()
+        context.setBlock(new BlockPos(0, 1, 0), Blocks.PISTON.defaultBlockState()
                 .setValue(PistonBaseBlock.FACING, Direction.EAST));
-        context.setBlock(1, 1, 0, Blocks.REDSTONE_WIRE);
+        context.setBlock(new BlockPos(1, 1, 0), Blocks.REDSTONE_WIRE);
         context.setBlock(new BlockPos(3, 1, 0), Blocks.REDSTONE_WIRE);
-        context.setBlock(0, 2, 0, Blocks.REDSTONE_BLOCK);
+        context.setBlock(new BlockPos(0, 2, 0), Blocks.REDSTONE_BLOCK);
 
         context.runAtTickTime(6, () -> {
             try {
@@ -82,13 +81,13 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
     public void configuredMovableRailRecalculatesItsConnection(GameTestHelper context) {
         configureMovableBlock(RAIL_ID);
 
-        context.setBlock(1, 0, 0, Blocks.STONE);
-        context.setBlock(2, 0, 0, Blocks.STONE);
-        context.setBlock(3, 0, 0, Blocks.STONE);
-        context.setBlock(0, 1, 0, Blocks.PISTON.defaultBlockState()
+        context.setBlock(new BlockPos(1, 0, 0), Blocks.STONE);
+        context.setBlock(new BlockPos(2, 0, 0), Blocks.STONE);
+        context.setBlock(new BlockPos(3, 0, 0), Blocks.STONE);
+        context.setBlock(new BlockPos(0, 1, 0), Blocks.PISTON.defaultBlockState()
                 .setValue(PistonBaseBlock.FACING, Direction.EAST));
-        context.setBlock(1, 1, 0, Blocks.RAIL);
-        context.setBlock(3, 1, 0, Blocks.RAIL);
+        context.setBlock(new BlockPos(1, 1, 0), Blocks.RAIL);
+        context.setBlock(new BlockPos(3, 1, 0), Blocks.RAIL);
         context.setBlock(0, 2, 0, Blocks.REDSTONE_BLOCK);
 
         context.runAtTickTime(6, () -> {
