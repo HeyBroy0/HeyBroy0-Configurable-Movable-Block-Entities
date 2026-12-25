@@ -3,8 +3,11 @@ package com.heybroy0.movableblockentities.mixin;
 import com.heybroy0.movableblockentities.MovementGroups;
 import com.heybroy0.movableblockentities.PistonBehavior;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.PushReaction;
@@ -30,11 +33,36 @@ abstract class BlockStateBaseMixin {
         }
     }
 
+    /**
+     * Hold the original state through neighbor-update windows while the source
+     * is replaced and the complete push group is still arriving. This keeps
+     * doors/beds and support-dependent blocks from becoming air too early.
+     */
+    @Inject(method = "updateShape", at = @At("HEAD"), cancellable = true)
+    private void movableblockentities$preserveMovingGroupShape(
+            LevelReader level,
+            ScheduledTickAccess ticks,
+            BlockPos position,
+            Direction directionToNeighbour,
+            BlockPos neighbourPosition,
+            BlockState neighbourState,
+            RandomSource random,
+            CallbackInfoReturnable<BlockState> callback
+    ) {
+        BlockState state = (BlockState) (Object) this;
+        if (level instanceof Level world
+                && MovementGroups.shouldPreserveMovingMember(world, position, state)) {
+            callback.setReturnValue(state);
+        }
+    }
+
     @Inject(method = "canSurvive", at = @At("HEAD"), cancellable = true)
-    private void movableblockentities$preserveMovingGroup(
+    private void movableblockentities$preserveMovingGroupSurvival(
             LevelReader level, BlockPos position, CallbackInfoReturnable<Boolean> callback
     ) {
-        if (level instanceof Level world && MovementGroups.shouldPreserveMovingMember(world, position, (net.minecraft.world.level.block.state.BlockState) (Object) this)) {
+        BlockState state = (BlockState) (Object) this;
+        if (level instanceof Level world
+                && MovementGroups.shouldPreserveMovingMember(world, position, state)) {
             callback.setReturnValue(true);
         }
     }

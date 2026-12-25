@@ -6,6 +6,7 @@ import com.heybroy0.movableblockentities.api.PistonMultiblockHandlers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.piston.PistonStructureResolver;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Final;
@@ -33,6 +34,7 @@ abstract class PistonStructureResolverMixin {
     @Shadow @Final private List<BlockPos> toPush;
     @Shadow @Final private Direction pushDirection;
     @Shadow @Final private boolean extending;
+    @Shadow @Final private BlockPos pistonPos;
     @Shadow @Final private BlockPos startPos;
 
     @Invoker("addBlockLine")
@@ -51,6 +53,7 @@ abstract class PistonStructureResolverMixin {
             CallbackInfoReturnable<Boolean> callback
     ) {
         if (!this.extending
+                && this.level.getBlockState(this.pistonPos).is(Blocks.STICKY_PISTON)
                 && PistonBehavior.adhesion(this.level.getBlockState(this.startPos))
                 == PistonBehavior.Adhesion.GLAZED) {
             callback.setReturnValue(false);

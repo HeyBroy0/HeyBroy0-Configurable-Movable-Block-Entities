@@ -173,11 +173,15 @@ public final class MovementGroups {
         }
 
         PistonMovementMemberHolder holder = (PistonMovementMemberHolder) entity;
-        if (holder.movableblockentities$getMovementMember() != null) {
+        PersistentMovementData persisted = holder.movableblockentities$getPersistedMovementData();
+        PushMember alreadyAttached = holder.movableblockentities$getMovementMember();
+        if (alreadyAttached != null) {
+            if (persisted != null) {
+                mergePersistedMemberData(level, entity, alreadyAttached, persisted);
+            }
             return;
         }
 
-        PersistentMovementData persisted = holder.movableblockentities$getPersistedMovementData();
         if (persisted != null) {
             registerPersisted(level, entity, persisted);
             return;
@@ -211,6 +215,34 @@ public final class MovementGroups {
         if (member.snapshot != null && "TRANSFER".equals(member.snapshot.tickMode)) {
             removeSourceTicks(level, member.snapshot);
         }
+    }
+
+    /**
+     * A manifest can attach this entity before its private load callback runs.
+     * Merge its own tick snapshot when that callback arrives instead of losing
+     * the snapshot because another group member attached it first.
+     */
+    private static void mergePersistedMemberData(
+            Level level,
+            PistonMovingBlockEntity entity,
+            PushMember member,
+            PersistentMovementData data
+    ) {
+        PistonMovementMemberHolder holder = (PistonMovementMemberHolder) entity;
+        if (!member.group.id.equals(data.groupId())
+                || member.identity.sequence() != data.memberSequence()) {
+            holder.movableblockentities$setPersistedMovementData(null);
+            return;
+        }
+
+        MoveSnapshot restored = snapshotFromData(data, member.expectedState.getBlock());
+        if (restored != null) {
+            member.snapshot = restored;
+            if ("TRANSFER".equals(restored.tickMode)) {
+                removeSourceTicks(level, restored);
+            }
+        }
+        holder.movableblockentities$setPersistedMovementData(null);
     }
 
     /**
@@ -280,10 +312,13 @@ public final class MovementGroups {
                         member.landed = true;
                         member.attached = false;
                         member.movingEntity = null;
-                        MOVING_BY_DESTINATION.computeIfPresent(level, (ignored, world) -> {
-                            world.remove(member.destination, member);
-                            return world.isEmpty() ? null : world;
-                        });
+                        Map<BlockPos, PushMember> movingIndex = MOVING_BY_DESTINATION.get(level);
+                        if (movingIndex != null) {
+                            movingIndex.remove(member.destination, member);
+                            if (movingIndex.isEmpty()) {
+                                MOVING_BY_DESTINATION.remove(level);
+                            }
+                        }
                     }
                 }
             }
