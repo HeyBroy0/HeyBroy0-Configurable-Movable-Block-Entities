@@ -11,7 +11,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
@@ -380,7 +380,7 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
     }
 
     private static Block whiteCarpetBlock() {
-        return BuiltInRegistries.BLOCK.getValue(ResourceLocation.parse("minecraft:white_carpet"));
+        return BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:white_carpet"));
     }
 
     private static int countBlocks(GameTestHelper context, Block block) {
