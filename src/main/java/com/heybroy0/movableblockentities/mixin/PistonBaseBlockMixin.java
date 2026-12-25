@@ -37,6 +37,15 @@ abstract class PistonBaseBlockMixin {
             return;
         }
 
+        // The MOVABLE block-entity exception bypasses vanilla's ordinary
+        // push-reaction check. Reapply PUSH_ONLY here so GLAZED block entities
+        // remain pushable but are not eligible for sticky-piston pulls.
+        if (PistonBehavior.adhesion(state) == PistonBehavior.Adhesion.GLAZED
+                && movementDirection != pistonFacing) {
+            callback.setReturnValue(false);
+            return;
+        }
+
         BlockPos destination = position.relative(movementDirection);
         if (state.isAir()
                 || state.is(Blocks.MOVING_PISTON)
