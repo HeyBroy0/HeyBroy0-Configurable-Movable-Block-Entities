@@ -28,12 +28,10 @@ public final class FrozenLibPistonIntegration {
             };
         });
 
-        // Keep the post-placement hook for compatibility with FrozenLib's
-        // block-entity restoration order. finalTick TAIL also calls finish as
-        // an idempotent fallback if this event is unavailable or reordered.
-        PistonEvents.ON_MOVING_BLOCK_SET.register((level, position, state, movingEntity) ->
-                MovementGroups.finish(level, position, movingEntity));
-
+        // Do not use ON_MOVING_BLOCK_SET here: FrozenLib also emits it from
+        // PistonMovingBlockEntity.tick while the block is still in transit.
+        // MovementGroups.finish is called only from our finalTick TAIL hook,
+        // after the moved block has actually been placed.
         PistonEvents.TRY_STICK_BLOCKS_TOGETHER.register((first, second, direction) -> {
             Boolean override = PistonBehavior.resolverPairOverride(first, second);
             if (override == null) {
