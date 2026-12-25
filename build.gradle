@@ -27,6 +27,18 @@ loom {
     }
 }
 
+// Keep Minecraft-backed regression tests in their own test mod. Loom wires
+// runGameTest into build, so a failing in-world assertion fails CI.
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = "movable_block_entities_test"
+        enableGameTests = true
+        enableClientGameTests = false
+        eula = true
+    }
+}
+
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
