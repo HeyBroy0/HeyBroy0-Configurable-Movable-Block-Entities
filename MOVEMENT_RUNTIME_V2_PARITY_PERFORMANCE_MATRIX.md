@@ -103,6 +103,7 @@ These cases cover update paths that recalculate how neighboring blocks connect o
 | SHAPE-05 | Repeat SHAPE-01 through SHAPE-04 with a flickering redstone power source | Power transitions must not cause duplication, stale shape state, or an extra placement/removal cycle. Compare each transition, not only the stable powered/unpowered endpoints. |
 | SHAPE-06 | Exercise rails and redstone wire with power toggled immediately before, during, and after piston movement | Update ordering and final states match vanilla where vanilla behavior is expected; record the first divergent shape update and its source position. |
 | SHAPE-07 | Save/reload after a shape update has occurred during movement | Reload must preserve exactly one valid instance of each block and the correct support/connection state. |
+| SHAPE-08 | Place two support-dependent blocks directly above separate slime blocks. Trigger the two slime/support movements back-to-back (same tick if possible, otherwise consecutive ticks) so both blocks' movement/landing windows overlap and shape updates interleave. Repeat 100 times from an identical clean snapshot. | Each block appears exactly once at its intended destination. Neither block produces a dropped-item entity. In particular, fail if a block drops as an item and its physical block also remains/appears at the destination. Capture the first update that causes the drop, including source/target positions and old/new states. |
 
 ### Redstone wire movement must use placement-equivalent neighbor updates
 
