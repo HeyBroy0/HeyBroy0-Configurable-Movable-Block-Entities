@@ -398,18 +398,24 @@ public final class MovementGroups {
     }
 
     private static PushMember findFastLandingCompanion(PushMember own) {
-        for (PushMember candidate : own.group.members.values()) {
-            if (candidate == own || candidate.landed || !candidate.attached) {
-                continue;
-            }
-            if (PistonMultiblockHandlers.isFastLandingCompanionPair(
-                    own.source, own.expectedState,
-                    candidate.source, candidate.expectedState
-            )) {
-                return candidate;
-            }
+        BlockPos companionSource =
+                PistonMultiblockHandlers.fastLandingCompanionPosition(own.source, own.expectedState);
+        if (companionSource == null) {
+            return null;
         }
-        return null;
+
+        // Only doors, beds, and tall double plants can require synchronized
+        // landing. Resolve their exact encoded partner through the group's
+        // source-position index instead of scanning every member.
+        PushMember candidate = own.group.membersBySource.get(companionSource);
+        if (candidate == null || candidate == own || candidate.landed || !candidate.attached) {
+            return null;
+        }
+
+        return PistonMultiblockHandlers.isFastLandingCompanionPair(
+                own.source, own.expectedState,
+                candidate.source, candidate.expectedState
+        ) ? candidate : null;
     }
 
     /**

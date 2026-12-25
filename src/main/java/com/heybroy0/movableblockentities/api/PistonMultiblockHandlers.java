@@ -70,6 +70,34 @@ public final class PistonMultiblockHandlers {
     }
 
     /**
+     * Returns the encoded source position of a block's survival companion,
+     * or null when the block is not one of the supported two-part structures.
+     * This calculation depends only on the block state, so it remains valid
+     * after both source positions have been replaced by moving-piston blocks.
+     */
+    public static BlockPos fastLandingCompanionPosition(BlockPos position, BlockState state) {
+        Block block = state.getBlock();
+        if (block instanceof DoorBlock) {
+            return (state.getValue(DoorBlock.HALF) == DoubleBlockHalf.UPPER
+                    ? position.below() : position.above()).immutable();
+        }
+
+        if (block instanceof AbstractBedBlock) {
+            Direction facing = state.getValue(HorizontalDirectionalBlock.FACING);
+            return (state.getValue(AbstractBedBlock.PART) == BedPart.HEAD
+                    ? position.relative(facing.getOpposite())
+                    : position.relative(facing)).immutable();
+        }
+
+        if (isTallPlant(state)) {
+            return (state.getValue(DoublePlantBlock.HALF) == DoubleBlockHalf.UPPER
+                    ? position.below() : position.above()).immutable();
+        }
+
+        return null;
+    }
+
+    /**
      * True only for structure pairs that need synchronized survival landing.
      * FrozenLib storage connections and ordinary slime/honey neighbors are
      * intentionally excluded.
