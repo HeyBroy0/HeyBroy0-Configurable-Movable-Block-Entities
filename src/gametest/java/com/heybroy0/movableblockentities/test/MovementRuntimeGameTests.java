@@ -10,6 +10,8 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
@@ -153,12 +155,16 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                 context.assertTrue(actualUpper.is(Blocks.OAK_DOOR)
                                 && actualUpper.getValue(DoorBlock.HALF) == DoubleBlockHalf.UPPER,
                         "The upper door half must land with its companion: " + actualUpper);
+                context.assertTrue(countBlocks(context, Blocks.OAK_DOOR) == 2,
+                        "A supported door must exist as exactly two physical halves.");
                 context.assertTrue(countItemDrops(context, Items.OAK_DOOR) == 0,
                         "A supported door pair must not produce a door item drop.");
             } else {
                 context.assertTrue(!context.getBlockState(destinationLower).is(Blocks.OAK_DOOR)
                                 && !context.getBlockState(destinationUpper).is(Blocks.OAK_DOOR),
                         "An unsupported landed door must be removed as a complete pair, not left orphaned.");
+                context.assertTrue(countBlocks(context, Blocks.OAK_DOOR) == 0,
+                        "An unsupported door must not leave a physical half behind.");
                 context.assertTrue(countItemDrops(context, Items.OAK_DOOR) == 1,
                         "An unsupported door pair should produce exactly one door item.");
             }
@@ -189,21 +195,25 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
         }
         context.setBlock(piston,
                 Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.NORTH));
-        context.setBlock(source, Blocks.WHITE_CARPET);
+        context.setBlock(source, whiteCarpetBlock());
         context.setBlock(new BlockPos(3, 3, 4), Blocks.REDSTONE_BLOCK);
 
         context.runAtTickTime(10, () -> {
-            context.assertTrue(!context.getBlockState(source).is(Blocks.WHITE_CARPET),
+            context.assertTrue(!context.getBlockState(source).is(whiteCarpetBlock()),
                     "The carpet source must not retain a second copy.");
             if (destinationSupported) {
-                context.assertTrue(context.getBlockState(destination).is(Blocks.WHITE_CARPET),
+                context.assertTrue(context.getBlockState(destination).is(whiteCarpetBlock()),
                         "Configured movable carpet must survive on destination support.");
-                context.assertTrue(countItemDrops(context, Items.WHITE_CARPET) == 0,
+                context.assertTrue(countBlocks(context, whiteCarpetBlock()) == 1,
+                        "Supported carpet must exist as exactly one physical block.");
+                context.assertTrue(countItemDrops(context, whiteCarpetBlock().asItem()) == 0,
                         "Supported carpet must not drop as an item.");
             } else {
-                context.assertTrue(!context.getBlockState(destination).is(Blocks.WHITE_CARPET),
+                context.assertTrue(!context.getBlockState(destination).is(whiteCarpetBlock()),
                         "Carpet at an unsupported destination must be removed after landing.");
-                context.assertTrue(countItemDrops(context, Items.WHITE_CARPET) == 1,
+                context.assertTrue(countBlocks(context, whiteCarpetBlock()) == 0,
+                        "Unsupported carpet must not leave a physical block behind.");
+                context.assertTrue(countItemDrops(context, whiteCarpetBlock().asItem()) == 1,
                         "Unsupported carpet must produce exactly one carpet item.");
             }
             context.succeed();
@@ -345,6 +355,12 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                         "The moved middle wire must reconnect to both corner branches: " + wireState);
             }
 
+            context.assertTrue(countBlocks(context, carriedBlock) == 3,
+                    "The corner must contain exactly three physical shape-sensitive blocks after movement.");
+            context.assertTrue(countBlocks(context, Blocks.SLIME_BLOCK) == 3,
+                    "The L-shaped support must contain exactly three slime blocks after movement.");
+            context.assertTrue(countBlocks(context, Blocks.OBSERVER) == 1,
+                    "The moving assembly must contain exactly one observer.");
             context.assertTrue(countItemDrops(context, droppedItem) == 0,
                     "The observer-triggered corner update must not create a duplicate item drop for "
                             + carriedBlock + "; mirror=" + mirror);
@@ -363,9 +379,27 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
         Block.updateOrDestroy(state, updated, context.getLevel(), position, Block.UPDATE_ALL);
     }
 
+    private static Block whiteCarpetBlock() {
+        return BuiltInRegistries.BLOCK.getValue(ResourceLocation.parse("minecraft:white_carpet"));
+    }
+
+    private static int countBlocks(GameTestHelper context, Block block) {
+        int count = 0;
+        for (int x = 0; x <= 6; x++) {
+            for (int y = 0; y <= 5; y++) {
+                for (int z = 0; z <= 6; z++) {
+                    if (context.getBlockState(new BlockPos(x, y, z)).is(block)) {
+                        count++;
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
     private static long countItemDrops(GameTestHelper context, Item item) {
-        BlockPos origin = context.absolutePos(BlockPos.ZERO);
-        AABB bounds = new AABB(origin).inflate(8.0);
+        BlockPos center = context.absolutePos(new BlockPos(3, 2, 3));
+        AABB bounds = new AABB(center).inflate(3.0);
         return context.getLevel().getEntitiesOfClass(ItemEntity.class, bounds).stream()
                 .filter(entity -> entity.getItem().is(item))
                 .count();
