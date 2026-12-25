@@ -99,12 +99,12 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
     }
 
     @GameTest(maxTicks = 60)
-    public void twoSlimeSupportedRailsSurviveLeftToRightUpdateOrder(GameTestHelper context) {
+    public void twoSlimeSupportedRailsSurviveIntraTickLeftToRightUpdateOrder(GameTestHelper context) {
         runBackToBackSlimeRailTest(context, false);
     }
 
     @GameTest(maxTicks = 60)
-    public void twoSlimeSupportedRailsSurviveRightToLeftUpdateOrder(GameTestHelper context) {
+    public void twoSlimeSupportedRailsSurviveIntraTickRightToLeftUpdateOrder(GameTestHelper context) {
         runBackToBackSlimeRailTest(context, true);
     }
 
@@ -126,18 +126,26 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
             context.setBlock(new BlockPos(x, 2, 2), Blocks.RAIL);
         }
 
-        // Power both pistons in the same tick, one immediately after the
-        // other. The second GameTest swaps this callback order.
+        // Both redstone writes and their synchronous neighbor/shape updates
+        // happen inside one scheduled callback and therefore one game tick.
+        // The paired test swaps only this intra-tick callback order; it does
+        // not move either activation to a different tick.
+        long[] activationTicks = new long[2];
         context.runAtTickTime(1, () -> {
             int first = reverseOrder ? secondX : firstX;
             int second = reverseOrder ? firstX : secondX;
             context.setBlock(new BlockPos(first == firstX ? first - 1 : first + 1, 1, 3),
                     Blocks.REDSTONE_BLOCK);
+            activationTicks[0] = context.getLevel().getGameTime();
             context.setBlock(new BlockPos(second == firstX ? second - 1 : second + 1, 1, 3),
                     Blocks.REDSTONE_BLOCK);
+            activationTicks[1] = context.getLevel().getGameTime();
         });
 
         context.runAtTickTime(12, () -> {
+            context.assertTrue(activationTicks[0] == activationTicks[1],
+                    "The two piston activations must be processed in the same game tick; "
+                            + "activation ticks=" + activationTicks[0] + "/" + activationTicks[1]);
             for (int x : new int[]{firstX, secondX}) {
                 var movedSlime = context.getBlockState(new BlockPos(x, 1, 1));
                 var movedRail = context.getBlockState(new BlockPos(x, 2, 1));
