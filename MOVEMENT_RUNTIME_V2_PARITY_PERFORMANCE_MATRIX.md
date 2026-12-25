@@ -88,3 +88,32 @@ For every run, save:
 - Expected and actual block/tick states
 - First divergent update/state transition, if any
 - Profiler/JFR recording path and a concise hotspot summary
+
+
+## Support-dependent shape-update and redstone-wire regressions
+
+These cases cover update paths that recalculate how neighboring blocks connect or whether a block remains supported. The key invariant is that an update may change a block's shape/state or remove an unsupported block, but it must never create a second copy. Test with a clean world snapshot and compare the modded run to vanilla.
+
+| ID | Scenario | Required assertion |
+|---|---|---|
+| SHAPE-01 | Move rails through a piston movement, then trigger neighbor shape updates on both sides of the destination | Each rail position contains at most one rail; connection shape matches vanilla placement/update behavior; no source or destination duplicate remains. |
+| SHAPE-02 | Move redstone wire beside a changing set of neighboring blocks so its connection shape recalculates | Wire connection properties and final neighboring states match the vanilla reference; no duplicate wire or support-dependent block appears. |
+| SHAPE-03 | Move a support-dependent block while its support is removed or changed during the same movement/update cycle | The block either remains exactly once when supported or is removed according to vanilla; it must not be recreated by a later shape update. |
+| SHAPE-04 | Trigger repeated shape-change updates from multiple adjacent neighbors in the same tick | Repeated updates are idempotent with respect to block identity/count: no duplicate block, item, block entity, or scheduled tick. |
+| SHAPE-05 | Repeat SHAPE-01 through SHAPE-04 with a flickering redstone power source | Power transitions must not cause duplication, stale shape state, or an extra placement/removal cycle. Compare each transition, not only the stable powered/unpowered endpoints. |
+| SHAPE-06 | Exercise rails and redstone wire with power toggled immediately before, during, and after piston movement | Update ordering and final states match vanilla where vanilla behavior is expected; record the first divergent shape update and its source position. |
+| SHAPE-07 | Save/reload after a shape update has occurred during movement | Reload must preserve exactly one valid instance of each block and the correct support/connection state. |
+
+### Redstone wire movement must use placement-equivalent neighbor updates
+
+| ID | Scenario | Required assertion |
+|---|---|---|
+| WIRE-01 | Move a redstone-wire block to a destination where it would normally be placed | Its normal placement/update procedure runs at the destination, rather than only applying a single horizontal-neighbor update. |
+| WIRE-02 | Instrument the affected positions for a wire placement and for a wire movement to the same destination | The movement path reaches the same two-block update footprint described by the vanilla placement behavior, not merely one horizontal neighbor. Record the exact positions and update causes in the test output. |
+| WIRE-03 | Place/move wire next to supported and unsupported neighbors, including rails and other shape-sensitive blocks | All expected shape/support recalculations occur once; no duplicate or missing neighbor update. |
+| WIRE-04 | Move wire while its power input flickers across consecutive ticks | Power propagation and shape updates match the placement-equivalent reference; no duplicate blocks or missed update caused by a collapsed/omitted neighbor notification. |
+| WIRE-05 | Move a wire segment in a line, corner, and junction | The complete connection topology and downstream power state match the vanilla reference after settling. |
+
+**Instrumentation requirement:** capture, per update, the source position, target position, update type (shape/state/neighbor), old and new block state, and tick/order index. For duplication failures, also count block instances at source and destination after every individual update. For wire tests, log the two expected affected positions separately; do not infer success solely from the final rendered connection shape.
+
+**Failure classification:** distinguish (1) duplicate creation from a shape-update callback, (2) unsupported-block removal/recreation, and (3) a missing placement-equivalent redstone-wire neighbor update. These are related update-path defects but should remain separate assertions so a fix to one cannot mask another.
