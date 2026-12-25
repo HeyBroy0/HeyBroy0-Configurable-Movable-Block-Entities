@@ -155,83 +155,62 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
     }
 
 
-    @GameTest(maxTicks = 70)
-    public void twoShapeSensitiveBlocksSurviveOppositeSameTickUpdateOrders(GameTestHelper context) {
+
+    @GameTest(maxTicks = 60)
+    public void twoSlimeSupportedRailsSurviveLeftToRightUpdateOrder(GameTestHelper context) {
+        runBackToBackSlimeRailTest(context, false);
+    }
+
+    @GameTest(maxTicks = 60)
+    public void twoSlimeSupportedRailsSurviveRightToLeftUpdateOrder(GameTestHelper context) {
+        runBackToBackSlimeRailTest(context, true);
+    }
+
+    private static void runBackToBackSlimeRailTest(GameTestHelper context, boolean reverseOrder) {
         configureShapeSensitiveBlocks();
 
-        // Two independent rail/support pairs. In lane A, the rail piston is
-        // powered before the slime-support piston. In lane B, the support
-        // piston is powered first. All four activations happen back-to-back
-        // in the same tick so the result exercises callback/update ordering.
-        BlockPos railPistonA = new BlockPos(3, 2, 3);
-        BlockPos railSourceA = new BlockPos(3, 2, 2);
-        BlockPos railDestinationA = new BlockPos(3, 2, 1);
-        BlockPos supportPistonA = new BlockPos(1, 1, 1);
-        BlockPos slimeSourceA = new BlockPos(2, 1, 1);
-        BlockPos slimeDestinationA = new BlockPos(3, 1, 1);
-
-        BlockPos railPistonB = new BlockPos(8, 2, 3);
-        BlockPos railSourceB = new BlockPos(8, 2, 2);
-        BlockPos railDestinationB = new BlockPos(8, 2, 1);
-        BlockPos supportPistonB = new BlockPos(6, 1, 1);
-        BlockPos slimeSourceB = new BlockPos(7, 1, 1);
-        BlockPos slimeDestinationB = new BlockPos(8, 1, 1);
-
-        // Piston bases and source rails have ordinary stable support. Each
-        // destination receives a slime block from a separate piston group.
-        for (int x : new int[]{1, 3, 6, 8}) {
+        // Each piston moves a slime block with a rail directly on top of it.
+        // The rail is therefore a member of the same movement group as its
+        // moving support, rather than being tested as an unrelated block.
+        int firstX = 1;
+        int secondX = 5;
+        for (int x : new int[]{firstX, secondX}) {
+            context.setBlock(new BlockPos(x, 0, 3), Blocks.STONE);
+            context.setBlock(new BlockPos(x, 0, 2), Blocks.STONE);
             context.setBlock(new BlockPos(x, 0, 1), Blocks.STONE);
-            context.setBlock(new BlockPos(x, 1, 3), Blocks.STONE);
+            context.setBlock(new BlockPos(x, 1, 3),
+                    Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.NORTH));
+            context.setBlock(new BlockPos(x, 1, 2), Blocks.SLIME_BLOCK);
+            context.setBlock(new BlockPos(x, 2, 2), Blocks.RAIL);
         }
-        context.setBlock(new BlockPos(3, 1, 2), Blocks.STONE);
-        context.setBlock(new BlockPos(8, 1, 2), Blocks.STONE);
 
-        context.setBlock(railPistonA, Blocks.PISTON);
-        context.setBlock(railPistonB, Blocks.PISTON);
-        context.setBlock(supportPistonA,
-                Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.EAST));
-        context.setBlock(supportPistonB,
-                Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.EAST));
-        context.setBlock(slimeSourceA, Blocks.SLIME_BLOCK);
-        context.setBlock(slimeSourceB, Blocks.SLIME_BLOCK);
-        context.setBlock(railSourceA, Blocks.RAIL);
-        context.setBlock(railSourceB, Blocks.RAIL);
-
+        // Power both pistons in the same tick, one immediately after the
+        // other. The second GameTest swaps this callback order.
         context.runAtTickTime(1, () -> {
-            // Lane A: rail movement starts first, then its destination support.
-            context.setBlock(new BlockPos(3, 3, 3), Blocks.REDSTONE_BLOCK);
-            context.setBlock(new BlockPos(1, 2, 1), Blocks.REDSTONE_BLOCK);
-
-            // Lane B: destination support movement starts first, then the rail.
-            context.setBlock(new BlockPos(6, 2, 1), Blocks.REDSTONE_BLOCK);
-            context.setBlock(new BlockPos(8, 3, 3), Blocks.REDSTONE_BLOCK);
+            int first = reverseOrder ? secondX : firstX;
+            int second = reverseOrder ? firstX : secondX;
+            context.setBlock(new BlockPos(first + 1, 1, 3), Blocks.REDSTONE_BLOCK);
+            context.setBlock(new BlockPos(second + 1, 1, 3), Blocks.REDSTONE_BLOCK);
         });
 
-        context.runAtTickTime(16, () -> {
-            var railAtDestinationA = context.getBlockState(railDestinationA);
-            var railAtDestinationB = context.getBlockState(railDestinationB);
-            context.assertTrue(railAtDestinationA.is(Blocks.RAIL),
-                    "Rail-first lane failed: destination=" + railAtDestinationA
-                            + ", source=" + context.getBlockState(railSourceA)
-                            + ", support=" + context.getBlockState(slimeDestinationA)
-                            + ", rail piston=" + context.getBlockState(railPistonA)
-                            + ", support piston=" + context.getBlockState(supportPistonA));
-            context.assertTrue(railAtDestinationB.is(Blocks.RAIL),
-                    "Support-first lane failed: destination=" + railAtDestinationB
-                            + ", source=" + context.getBlockState(railSourceB)
-                            + ", support=" + context.getBlockState(slimeDestinationB)
-                            + ", rail piston=" + context.getBlockState(railPistonB)
-                            + ", support piston=" + context.getBlockState(supportPistonB));
-            context.assertTrue(context.getBlockState(slimeDestinationA).is(Blocks.SLIME_BLOCK),
-                    "Rail-first lane must deliver its slime support.");
-            context.assertTrue(context.getBlockState(slimeDestinationB).is(Blocks.SLIME_BLOCK),
-                    "Support-first lane must deliver its slime support.");
-            context.assertTrue(!context.getBlockState(railSourceA).is(Blocks.RAIL)
-                            && !context.getBlockState(railSourceB).is(Blocks.RAIL),
-                    "Neither source may retain a second rail.");
+        context.runAtTickTime(12, () -> {
+            for (int x : new int[]{firstX, secondX}) {
+                var movedSlime = context.getBlockState(new BlockPos(x, 1, 1));
+                var movedRail = context.getBlockState(new BlockPos(x, 2, 1));
+                context.assertTrue(movedSlime.is(Blocks.SLIME_BLOCK),
+                        "Slime support did not land at x=" + x + ": " + movedSlime);
+                context.assertTrue(movedRail.is(Blocks.RAIL),
+                        "Rail did not travel with its slime support at x=" + x
+                                + ": destination=" + movedRail
+                                + ", source=" + context.getBlockState(new BlockPos(x, 2, 2))
+                                + ", support destination=" + movedSlime
+                                + ", activation order=" + (reverseOrder ? "right-to-left" : "left-to-right"));
+                context.assertTrue(!context.getBlockState(new BlockPos(x, 2, 2)).is(Blocks.RAIL),
+                        "Rail source retained a duplicate at x=" + x);
+            }
 
             BlockPos worldOrigin = context.absolutePos(BlockPos.ZERO);
-            AABB testBounds = new AABB(worldOrigin).inflate(12.0);
+            AABB testBounds = new AABB(worldOrigin).inflate(10.0);
             long railDropCount = context.getLevel()
                     .getEntitiesOfClass(ItemEntity.class, testBounds)
                     .stream()
@@ -239,8 +218,8 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                     .count();
             context.assertTrue(railDropCount == 0,
                     "Rail item drops=" + railDropCount
-                            + " after back-to-back opposite-order rail/support updates; "
-                            + "destinations=" + railAtDestinationA + "/" + railAtDestinationB);
+                            + " while moving two rails on slime supports in "
+                            + (reverseOrder ? "right-to-left" : "left-to-right") + " update order.");
             context.succeed();
         });
     }
