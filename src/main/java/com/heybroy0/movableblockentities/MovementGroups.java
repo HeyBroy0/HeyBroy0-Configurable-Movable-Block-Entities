@@ -5,14 +5,12 @@ import com.heybroy0.movableblockentities.api.PistonMovementMemberHolder;
 import com.heybroy0.movableblockentities.api.PistonMultiblockHandlers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.ticks.LevelChunkTicks;
@@ -238,10 +236,10 @@ public final class MovementGroups {
         MoveSnapshot restored = snapshotFromData(data, member.expectedState.getBlock());
         if (restored != null) {
             member.snapshot = restored;
-            if ("TRANSFER".equals(restored.tickMode)) {
-                removeSourceTicks(level, restored);
-            }
         }
+        // TRANSFER source ticks were removed when this moving entity first
+        // registered. Re-clearing them during load can erase unrelated ticks
+        // and requires touching a source chunk that may not be loaded.
         holder.movableblockentities$setPersistedMovementData(null);
     }
 
@@ -298,29 +296,9 @@ public final class MovementGroups {
                 member.landed |= savedMember.landed();
                 addPreservation(level, member);
 
-                if (!member.landed && level.hasChunkAt(member.destination)) {
-                    BlockEntity destinationEntity = level.getBlockEntity(member.destination);
-                    if (destinationEntity instanceof PistonMovingBlockEntity moving
-                            && moving.getMovedState().equals(member.expectedState)) {
-                        member.movingEntity = moving;
-                        member.attached = true;
-                        ((PistonMovementMemberHolder) moving)
-                                .movableblockentities$setMovementMember(member);
-                        MOVING_BY_DESTINATION.computeIfAbsent(level, ignored -> new HashMap<>())
-                                .put(member.destination, member);
-                    } else if (level.getBlockState(member.destination).equals(member.expectedState)) {
-                        member.landed = true;
-                        member.attached = false;
-                        member.movingEntity = null;
-                        Map<BlockPos, PushMember> movingIndex = MOVING_BY_DESTINATION.get(level);
-                        if (movingIndex != null) {
-                            movingIndex.remove(member.destination, member);
-                            if (movingIndex.isEmpty()) {
-                                MOVING_BY_DESTINATION.remove(level);
-                            }
-                        }
-                    }
-                }
+                // Do not query destination chunks during BlockEntity.setLevel.
+                // Other group members will attach themselves through their own
+                // saved manifest as their chunks finish loading.
             }
 
             PushMember own = group.members.get(data.memberSequence());
@@ -342,14 +320,6 @@ public final class MovementGroups {
                     .put(own.destination, own);
         }
 
-        if (data.tickMode().equals("TRANSFER") && data.ticks().size() > 0) {
-            removeSourceTicks(level, new MoveSnapshot(
-                    data.source(),
-                    entity.getMovedState().getBlock(),
-                    List.of(),
-                    data.tickMode()
-            ));
-        }
     }
 
     /**
@@ -512,7 +482,11 @@ public final class MovementGroups {
             });
         }
 
-        boolean landingMatches = member.expectedState.equals(level.getBlockState(destination));
+        // Neighbor-shape resolution can legitimately change state properties
+        // while retaining the same block. Scheduled ticks belong to the block,
+        // not to the exact pre-move property combination.
+        boolean landingMatches =
+                level.getBlockState(destination).getBlock() == member.expectedState.getBlock();
         if (snapshot != null) {
             if (landingMatches) {
                 restoreScheduledTicks(level, destination, snapshot);
@@ -777,12 +751,10 @@ public final class MovementGroups {
                     && tick.type() == snapshot.expectedBlock);
         }
 
-        // LevelTicks can already have drained a due tick out of the chunk
-        // container for this server tick. Clear the block's source position
-        // through the owning scheduler as well.
-        if (level instanceof ServerLevel serverLevel) {
-            serverLevel.getBlockTicks().clearArea(new BoundingBox(snapshot.source));
-        }
+        // Do not call LevelTicks.clearArea here: it removes every block's
+        // pending tick in the cell, including a tick already restored by the
+        // preceding member of this same piston push chain. The chunk container
+        // removal above is type-specific and leaves unrelated ticks intact.
     }
 
     private static LevelChunkTicks<Block> blockTicks(Level level, BlockPos position) {

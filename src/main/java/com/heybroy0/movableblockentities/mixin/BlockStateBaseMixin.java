@@ -34,12 +34,12 @@ abstract class BlockStateBaseMixin {
     }
 
     /**
-     * Hold the original state through neighbor-update windows while the source
-     * is replaced and the complete push group is still arriving. This keeps
-     * doors/beds and support-dependent blocks from becoming air too early.
+     * Preserve a moving member only when a neighbour update would remove it.
+     * Returning the old state for every updateShape call suppresses legitimate
+     * state changes (including observer-facing updates) during piston motion.
      */
-    @Inject(method = "updateShape", at = @At("HEAD"), cancellable = true)
-    private void movableblockentities$preserveMovingGroupShape(
+    @Inject(method = "updateShape", at = @At("RETURN"), cancellable = true)
+    private void movableblockentities$preserveMovingGroupRemoval(
             LevelReader level,
             ScheduledTickAccess ticks,
             BlockPos position,
@@ -50,7 +50,9 @@ abstract class BlockStateBaseMixin {
             CallbackInfoReturnable<BlockState> callback
     ) {
         BlockState state = (BlockState) (Object) this;
-        if (level instanceof Level world
+        BlockState updated = callback.getReturnValue();
+        if (updated != null && updated.isAir()
+                && level instanceof Level world
                 && MovementGroups.shouldPreserveMovingMember(world, position, state)) {
             callback.setReturnValue(state);
         }
