@@ -28,3 +28,8 @@ This branch contains the runtime fixes based on the latest `Test logs.txt` repor
 ## Verification status
 
 GitHub Actions compiles the Java 25 Fabric project. The matrix still requires an in-game Minecraft 26.3 + FrozenLib regression run. In particular, inspect scheduled ticks in both chunk-pending and level-scheduler views, verify observer behavior, and load a save made during a piston animation.
+
+
+## Automated tests
+
+The `core` module includes JUnit tests for runtime-cache loading, immutable snapshots, push-cost arithmetic, and the cached resolver limit. These run in the existing GitHub Actions `:core:build` step. The Minecraft-dependent movement behavior still needs the in-world cases in [`MOVEMENT_RUNTIME_V2_TEST_PLAN.md`](MOVEMENT_RUNTIME_V2_TEST_PLAN.md).

@@ -1,5 +1,6 @@
 package com.heybroy0.movableblockentities;
 
+import com.heybroy0.movableblockentities.core.PushCostCalculator;
 import com.heybroy0.movableblockentities.core.RuntimeConfigCache;
 import com.heybroy0.movableblockentities.api.PistonMultiblockHandlers;
 import net.minecraft.core.BlockPos;
@@ -8,14 +9,13 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
-import java.math.BigInteger;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
 /** Runtime interpretation of the GUI-independent cache schema. */
 public final class PistonBehavior {
-    private static final BigInteger PUSH_CAPACITY = BigInteger.valueOf(12);
+    private static final int PUSH_CAPACITY = 12;
     private static final int MAX_RESOLVER_BLOCKS = 4092;
 
     private PistonBehavior() {
@@ -142,12 +142,7 @@ public final class PistonBehavior {
      * configured denominator, capped to avoid pathological resolver walks.
      */
     public static int resolverLimit() {
-        int largestDenominator = 1;
-        for (RuntimeConfigCache.BlockSettings entry : RuntimeConfigCache.snapshot().values()) {
-            if (!"VANILLA".equals(entry.movement())) {
-                largestDenominator = Math.max(largestDenominator, Math.max(1, entry.pushCost()));
-            }
-        }
+        int largestDenominator = RuntimeConfigCache.maximumConfiguredPushCost();
         return 12 * Math.min(largestDenominator, Math.max(1, MAX_RESOLVER_BLOCKS / 12));
     }
 
@@ -168,19 +163,9 @@ public final class PistonBehavior {
             physicalBlocks.addAll(PistonMultiblockHandlers.findCompanions(level, immutable, state));
         }
 
-        BigInteger numerator = BigInteger.ZERO;
-        BigInteger denominator = BigInteger.ONE;
+        PushCostCalculator.Accumulator cost = new PushCostCalculator.Accumulator(PUSH_CAPACITY);
         for (BlockPos position : physicalBlocks) {
-            int divisor = pushCostDenominator(level.getBlockState(position));
-            BigInteger blockDenominator = BigInteger.valueOf(divisor);
-            numerator = numerator.multiply(blockDenominator).add(denominator);
-            denominator = denominator.multiply(blockDenominator);
-
-            BigInteger gcd = numerator.gcd(denominator);
-            numerator = numerator.divide(gcd);
-            denominator = denominator.divide(gcd);
-
-            if (numerator.compareTo(denominator.multiply(PUSH_CAPACITY)) > 0) {
+            if (!cost.add(pushCostDenominator(level.getBlockState(position)))) {
                 return false;
             }
         }

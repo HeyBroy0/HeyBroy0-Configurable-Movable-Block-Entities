@@ -47,7 +47,7 @@ public final class PistonMultiblockHandlers {
     public static List<BlockPos> findCompanions(
             LevelReader level, BlockPos position, BlockState state
     ) {
-        List<BlockPos> result = new ArrayList<>();
+        List<BlockPos> result = null;
         for (PistonMultiblockHandler handler : HANDLERS) {
             Collection<BlockPos> companions = handler.findCompanions(level, position, state);
             if (companions == null) {
@@ -58,12 +58,15 @@ public final class PistonMultiblockHandlers {
                     continue;
                 }
                 BlockPos immutable = companion.immutable();
+                if (result == null) {
+                    result = new ArrayList<>();
+                }
                 if (!result.contains(immutable)) {
                     result.add(immutable);
                 }
             }
         }
-        return List.copyOf(result);
+        return result == null ? List.of() : List.copyOf(result);
     }
 
     /**

@@ -26,7 +26,7 @@ import java.util.TreeMap;
 public final class RuntimeConfigCache {
     public static final int FORMAT_VERSION = 1;
 
-    private static volatile Map<String, BlockSettings> settings = Map.of();
+    private static volatile RuntimeState state = RuntimeState.empty();
 
     private RuntimeConfigCache() {}
 
@@ -39,7 +39,7 @@ public final class RuntimeConfigCache {
     public static synchronized void load(Path file) throws IOException {
         if (file == null) throw new IllegalArgumentException("Cache file path cannot be null");
         if (!Files.exists(file)) {
-            settings = Map.of();
+            state = RuntimeState.empty();
             return;
         }
 
@@ -87,7 +87,7 @@ public final class RuntimeConfigCache {
             loaded.put(blockId, entry);
         }
 
-        settings = immutableCopy(loaded);
+        state = RuntimeState.of(immutableCopy(loaded));
     }
 
     /**
@@ -135,23 +135,31 @@ public final class RuntimeConfigCache {
             Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
         }
 
-        settings = replacement;
+        state = RuntimeState.of(replacement);
     }
 
     /** Returns custom settings, or the standard defaults when the block has no cache entry. */
     public static BlockSettings get(String blockId) {
         if (blockId == null || blockId.isBlank()) return BlockSettings.defaults("");
-        return settings.getOrDefault(blockId, BlockSettings.defaults(blockId));
+        return state.settings().getOrDefault(blockId, BlockSettings.defaults(blockId));
     }
 
     /** Returns only configured entries; callers can distinguish defaults from exported settings. */
     public static BlockSettings find(String blockId) {
-        return settings.get(blockId);
+        return state.settings().get(blockId);
     }
 
     /** Returns the current immutable runtime snapshot. */
     public static Map<String, BlockSettings> snapshot() {
-        return settings;
+        return state.settings();
+    }
+
+    /**
+     * Returns the largest configured 1/n push-cost denominator among non-vanilla
+     * movement entries. The value is computed when the immutable cache snapshot changes.
+     */
+    public static int maximumConfiguredPushCost() {
+        return state.maximumConfiguredPushCost();
     }
 
     private static Map<String, BlockSettings> immutableCopy(Map<String, BlockSettings> source) {
@@ -180,6 +188,22 @@ public final class RuntimeConfigCache {
 
     private static int clamp(int value, int min, int max) {
         return Math.max(min, Math.min(max, value));
+    }
+
+    private record RuntimeState(Map<String, BlockSettings> settings, int maximumConfiguredPushCost) {
+        private static RuntimeState empty() {
+            return new RuntimeState(Map.of(), 1);
+        }
+
+        private static RuntimeState of(Map<String, BlockSettings> settings) {
+            int maximumPushCost = 1;
+            for (BlockSettings entry : settings.values()) {
+                if (!"VANILLA".equals(entry.movement())) {
+                    maximumPushCost = Math.max(maximumPushCost, entry.pushCost());
+                }
+            }
+            return new RuntimeState(settings, maximumPushCost);
+        }
     }
 
     /** Stable, GUI-independent data contract consumed by runtime behavior implementations. */
