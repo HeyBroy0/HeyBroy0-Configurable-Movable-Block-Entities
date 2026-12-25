@@ -1,16 +1,16 @@
 issues:
 
-blocks set to 'glazed' are pullable by direct sticky piston pull. (fix)
+blocks set to 'glazed' are pullable by direct sticky piston pull. fix so that direct sticky piston pull is rejected/ignored
 They are not sticky to slime blocks and are still pushable (good)
 
-Tick Transfer and duplication are not creating the schedule-ticks at the destination. (fix)
-Transfer now erases the original scheduled-ticks (good)
+Tick Transfer and duplication are not creating the schedule-ticks at the destination. fix so that the scheduled-ticks are present at the destination once the block arrives so it doesn't count down before it arrived.
+Transfer now erases the original scheduled-ticks and duplicate preserves it. (good)
 
 Connected multiblocks like shelves, chests, doors, and beds are still moving together (good)
 shelves and chests stopped dragging slime and honey (good)
 
 Doors and beds with their companions moved in the same push group still do not survive, there are 2 breaks that need to be fixed one when they start moving and another when they stop (fix)
 blocks that require support like redstone_wire stil duplicate (broken and then recreated at the destination). (fix)
-The current survival implementation is still not correct. Make piston push groups, which is a collection of blocks that belong to the same piston push procedure and should pass or hold survival checks until all blocks have been delivered. The piston push groups should be a saved feature probably by saving the group ID inside the moving_piston block so quitting a world cannot break it.
+The current survival implementation is still not working, Make piston push groups, which is a collection of blocks that belong to the same piston push procedure and should pass or hold survival checks until all blocks have been delivered. The piston push groups should be a saved feature probably by saving the group ID inside the moving_piston block so quitting a world cannot break it.
 
 0-ticking fast landing has accidentally increased scope, Multiblock companion 0-ticking for chests, shelves, or incidentally connected blocks via slime or honey, or consecutively pushed normal blocks should not fast land together to preserve vanilla parity, only doors, beds and tall plants since their survival depends on it. However this does confirm that the implemented strategy for companion fast landing works, surviving even 100 consecutive 0-tick extensions. When a block is fast landed it should find its companion and move both into a new piston push group to allow the previous group to continue as normal.
