@@ -24,9 +24,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Adds registered multi-block companions through the resolver's own line and
- * branching routines, so companion push chains receive the same vanilla
- * pushability, collision and resolver-limit checks as ordinary blocks.
+ * Enforces configured stickiness at the resolver's actual decision points and
+ * expands registered multiblock companions through vanilla resolver routines.
  */
 @Mixin(PistonStructureResolver.class)
 abstract class PistonStructureResolverMixin {
@@ -39,6 +38,29 @@ abstract class PistonStructureResolverMixin {
 
     @Invoker("addBranchingBlocks")
     protected abstract boolean movableblockentities$invokeAddBranchingBlocks(BlockPos position);
+
+    @Inject(method = "isSticky", at = @At("HEAD"), cancellable = true)
+    private static void movableblockentities$overrideConfiguredStickiness(
+            BlockState state,
+            CallbackInfoReturnable<Boolean> callback
+    ) {
+        Boolean override = PistonBehavior.resolverStickyOverride(state);
+        if (override != null) {
+            callback.setReturnValue(override);
+        }
+    }
+
+    @Inject(method = "canStickToEachOther", at = @At("HEAD"), cancellable = true)
+    private static void movableblockentities$overrideConfiguredStickyPairs(
+            BlockState first,
+            BlockState second,
+            CallbackInfoReturnable<Boolean> callback
+    ) {
+        Boolean override = PistonBehavior.resolverPairOverride(first, second);
+        if (override != null) {
+            callback.setReturnValue(override);
+        }
+    }
 
     @ModifyConstant(
             method = {"resolve", "addBlockLine", "addBranchingBlocks"},
@@ -68,8 +90,6 @@ abstract class PistonStructureResolverMixin {
     }
 
     private boolean movableblockentities$expandMultiblockCompanions() {
-        // The original resolver has already processed branching for its own
-        // entries. Anything appended below must receive equivalent handling.
         Set<BlockPos> originallyResolved = new HashSet<>(this.toPush);
         Set<BlockPos> queued = new HashSet<>(this.toPush);
         List<BlockPos> pending = new ArrayList<>(this.toPush);
@@ -78,7 +98,7 @@ abstract class PistonStructureResolverMixin {
             BlockPos position = pending.get(index);
             BlockState state = this.level.getBlockState(position);
 
-            if (!originallyResolved.contains(position) && PistonBehavior.isSticky(state)) {
+            if (!originallyResolved.contains(position) && PistonBehavior.shouldExpandBranching(state)) {
                 if (!this.movableblockentities$invokeAddBranchingBlocks(position)) {
                     return false;
                 }
@@ -92,9 +112,6 @@ abstract class PistonStructureResolverMixin {
                     continue;
                 }
 
-                // Resolve the companion as a fresh line, rather than merely
-                // appending its coordinate. This also resolves blocks in front
-                // of it and fails if the complete structure cannot move.
                 if (!this.movableblockentities$invokeAddBlockLine(companion, this.pushDirection)
                         || !this.toPush.contains(companion)) {
                     return false;

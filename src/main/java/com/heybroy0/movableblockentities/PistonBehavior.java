@@ -3,16 +3,10 @@ package com.heybroy0.movableblockentities;
 import com.heybroy0.movableblockentities.core.RuntimeConfigCache;
 import com.heybroy0.movableblockentities.api.PistonMultiblockHandlers;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.AbstractBedBlock;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.DoorBlock;
-import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BedPart;
-import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 import java.math.BigInteger;
 import java.util.Collection;
@@ -65,28 +59,77 @@ public final class PistonBehavior {
         };
     }
 
-    public static boolean isSticky(BlockState state) {
+    /**
+     * Explicit adhesion modes must be decided before FrozenLib/vanilla sticky
+     * callbacks. Returning null means that the caller should preserve the
+     * normal behavior for this block.
+     */
+    public static Boolean resolverStickyOverride(BlockState state) {
         return switch (adhesion(state)) {
-            case ADHESIVE -> true;
-            case GLAZED -> false;
-            case VANILLA, HITBOX, ADVANCED ->
-                    state.is(Blocks.SLIME_BLOCK) || state.is(Blocks.HONEY_BLOCK);
+            case ADHESIVE -> Boolean.TRUE;
+            case GLAZED -> Boolean.FALSE;
+            case VANILLA, HITBOX, ADVANCED -> null;
         };
     }
 
-    public static boolean canStickToEachOther(BlockState first, BlockState second) {
-        Adhesion firstAdhesion = adhesion(first);
-        Adhesion secondAdhesion = adhesion(second);
-        if (firstAdhesion == Adhesion.GLAZED || secondAdhesion == Adhesion.GLAZED) {
-            return false;
+    /**
+     * Pair-level rules are deliberately separate from the sticky flag. This is
+     * required because FrozenLib storage connections can otherwise make a
+     * chest/shelf stick to a vanilla slime or honey block.
+     */
+    public static Boolean resolverPairOverride(BlockState first, BlockState second) {
+        Adhesion firstMode = adhesion(first);
+        Adhesion secondMode = adhesion(second);
+
+        // Glazed behavior has priority over every other sticky implementation.
+        if (firstMode == Adhesion.GLAZED || secondMode == Adhesion.GLAZED) {
+            return Boolean.FALSE;
         }
 
-        boolean vanillaSlimeHoneyConflict =
-                first.is(Blocks.SLIME_BLOCK) && second.is(Blocks.HONEY_BLOCK)
-                        || first.is(Blocks.HONEY_BLOCK) && second.is(Blocks.SLIME_BLOCK);
-        boolean explicitlyAdhesive = firstAdhesion == Adhesion.ADHESIVE
-                || secondAdhesion == Adhesion.ADHESIVE;
-        return !vanillaSlimeHoneyConflict || explicitlyAdhesive;
+        // Explicit adhesive configuration intentionally opts into all-face adhesion.
+        if (firstMode == Adhesion.ADHESIVE || secondMode == Adhesion.ADHESIVE) {
+            return Boolean.TRUE;
+        }
+
+        boolean firstSlimeOrHoney = isVanillaSlimeOrHoney(first);
+        boolean secondSlimeOrHoney = isVanillaSlimeOrHoney(second);
+
+        // Preserve vanilla's slime/honey incompatibility.
+        if ((first.is(Blocks.SLIME_BLOCK) && second.is(Blocks.HONEY_BLOCK))
+                || (first.is(Blocks.HONEY_BLOCK) && second.is(Blocks.SLIME_BLOCK))) {
+            return Boolean.FALSE;
+        }
+
+        // FrozenLib makes selected block entities participate in piston
+        // connections. Do not let that connection drag vanilla slime/honey.
+        if ((first.hasBlockEntity() && secondSlimeOrHoney)
+                || (second.hasBlockEntity() && firstSlimeOrHoney)) {
+            return Boolean.FALSE;
+        }
+
+        return null;
+    }
+
+    public static boolean isSticky(BlockState state) {
+        Boolean override = resolverStickyOverride(state);
+        if (override != null) {
+            return override;
+        }
+        return isVanillaSlimeOrHoney(state);
+    }
+
+    public static boolean shouldExpandBranching(BlockState state) {
+        if (adhesion(state) == Adhesion.GLAZED) {
+            return false;
+        }
+        // Block-entity connections supplied by FrozenLib need the resolver's
+        // normal branch checks too; pair-level overrides prevent slime/honey
+        // from joining those structures.
+        return isSticky(state) || state.hasBlockEntity();
+    }
+
+    private static boolean isVanillaSlimeOrHoney(BlockState state) {
+        return state.is(Blocks.SLIME_BLOCK) || state.is(Blocks.HONEY_BLOCK);
     }
 
     /**

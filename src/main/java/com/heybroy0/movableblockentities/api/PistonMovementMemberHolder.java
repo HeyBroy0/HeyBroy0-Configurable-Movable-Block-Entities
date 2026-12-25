@@ -10,4 +10,10 @@ public interface PistonMovementMemberHolder {
     void movableblockentities$setMovementMember(MovementGroups.PushMember member);
 
     MovementGroups.PushMember movableblockentities$getMovementMember();
+
+    void movableblockentities$setPersistedMovementData(
+            MovementGroups.PersistentMovementData data
+    );
+
+    MovementGroups.PersistentMovementData movableblockentities$getPersistedMovementData();
 }
