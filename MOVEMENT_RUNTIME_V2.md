@@ -4,7 +4,7 @@ This update addresses the latest `Test logs.txt` observations on `main`.
 
 ## Behavior changes
 
-- Configured `GLAZED` blocks are rejected as the direct block selected by a sticky-piston retract resolver. This does not change their ordinary push reaction or their non-adhesion to slime/honey.
+- Configured `GLAZED` blocks use the 26.3 `PUSH` reaction: pistons can push them but sticky pistons cannot pull them. The resolver and FrozenLib pair checks also keep them non-sticky to slime/honey.
 - Scheduled tick snapshots store the remaining delay at movement start. At landing, ticks are scheduled through the level's active block-tick scheduler with that remaining delay added to the arrival game time. `TRANSFER` clears the source position through both the chunk container and owning level scheduler; `DUPLICATE` leaves the source schedule intact.
 - Survival protection is installed for both source and destination positions as soon as the resolver has captured the push list. It remains until every member in that saved group has landed, then neighbor updates run against the completed arrangement.
 - The group manifest is serialized into each moving-piston block entity. It contains every member's stable sequence, source/destination positions, block-state registry ID, and landed status. A reloaded entity can reconstruct protection for companions that landed before the save, rather than losing their membership when their moving-piston entity no longer exists.
@@ -15,7 +15,7 @@ This update addresses the latest `Test logs.txt` observations on `main`.
 
 | Scenario | Expected result |
 |---|---|
-| Glazed block directly in front of a sticky piston on retract | The piston does not pull it. The block remains pushable when pushed. |
+| Glazed block directly in front of a sticky piston on retract | The piston retracts normally without pulling the block. The block remains pushable when pushed. |
 | TRANSFER with a future scheduled tick | No source tick remains after movement starts. The destination tick is created on landing with the same remaining delay it had at movement start. |
 | DUPLICATE with a future scheduled tick | The source tick remains. A destination copy is created on landing with the frozen remaining delay. |
 | Door/bed/tall plant in a larger push | Only the dependent pair fast-lands; other blocks retain their own timing. |

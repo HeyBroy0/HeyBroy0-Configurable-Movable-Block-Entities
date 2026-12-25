@@ -6,7 +6,6 @@ import com.heybroy0.movableblockentities.api.PistonMultiblockHandlers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.piston.PistonStructureResolver;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Final;
@@ -33,32 +32,11 @@ abstract class PistonStructureResolverMixin {
     @Shadow @Final private Level level;
     @Shadow @Final private List<BlockPos> toPush;
     @Shadow @Final private Direction pushDirection;
-    @Shadow @Final private boolean extending;
-    @Shadow @Final private BlockPos pistonPos;
-    @Shadow @Final private BlockPos startPos;
-
     @Invoker("addBlockLine")
     protected abstract boolean movableblockentities$invokeAddBlockLine(BlockPos position, Direction direction);
 
     @Invoker("addBranchingBlocks")
     protected abstract boolean movableblockentities$invokeAddBranchingBlocks(BlockPos position);
-
-    /**
-     * A sticky piston retracts its front block directly; that path does not
-     * depend on the moved block being sticky. Treat configured glazed blocks
-     * as non-pullable there, without changing their ordinary push reaction.
-     */
-    @Inject(method = "resolve", at = @At("HEAD"), cancellable = true)
-    private void movableblockentities$rejectDirectGlazedPull(
-            CallbackInfoReturnable<Boolean> callback
-    ) {
-        if (!this.extending
-                && this.level.getBlockState(this.pistonPos).is(Blocks.STICKY_PISTON)
-                && PistonBehavior.adhesion(this.level.getBlockState(this.startPos))
-                == PistonBehavior.Adhesion.GLAZED) {
-            callback.setReturnValue(false);
-        }
-    }
 
     @Inject(method = "isSticky", at = @At("HEAD"), cancellable = true)
     private static void movableblockentities$overrideConfiguredStickiness(
