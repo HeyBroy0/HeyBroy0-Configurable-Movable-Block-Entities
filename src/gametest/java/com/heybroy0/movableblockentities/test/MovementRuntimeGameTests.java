@@ -16,24 +16,26 @@ import net.minecraft.world.level.block.state.properties.RailShape;
 
 import com.heybroy0.movableblockentities.core.RuntimeConfigCache;
 
-/**
- * Server-side integration tests. These run inside a real Minecraft server with
- * the mod and its mixins loaded; they are not mocks of the piston update path.
- */
+/** Server-side integration tests for the piston movement path. */
 public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
     private static final String REDSTONE_WIRE_ID = "minecraft:redstone_wire";
     private static final String RAIL_ID = "minecraft:rail";
 
+    private static final BlockPos PISTON_POS = new BlockPos(1, 1, 3);
+    private static final BlockPos SOURCE_POS = new BlockPos(1, 1, 2);
+    private static final BlockPos DESTINATION_POS = new BlockPos(1, 1, 1);
+    private static final BlockPos NEIGHBOR_POS = new BlockPos(1, 1, 0);
+
     @GameTest(maxTicks = 40)
     public void pistonMovesOneBlockWithoutLeavingASecondCopy(GameTestHelper context) {
-        context.setBlock(new BlockPos(1, 1, 3), Blocks.PISTON);
-        context.setBlock(new BlockPos(1, 1, 2), Blocks.STONE);
+        context.setBlock(PISTON_POS, Blocks.PISTON);
+        context.setBlock(SOURCE_POS, Blocks.STONE);
         context.setBlock(new BlockPos(1, 2, 3), Blocks.REDSTONE_BLOCK);
 
         context.runAtTickTime(5, () -> {
-            context.assertTrue(context.getBlockState(new BlockPos(1, 1, 1)).is(Blocks.STONE),
+            context.assertTrue(context.getBlockState(DESTINATION_POS).is(Blocks.STONE),
                     "The pushed block must occupy the destination.");
-            context.assertTrue(!context.getBlockState(new BlockPos(1, 1, 2)).is(Blocks.STONE),
+            context.assertTrue(!context.getBlockState(SOURCE_POS).is(Blocks.STONE),
                     "The source position must not retain a second copy.");
             context.assertTrue(!context.getBlockState(new BlockPos(1, 1, 0)).is(Blocks.STONE),
                     "The piston must not create an extra block beyond the destination.");
@@ -43,87 +45,66 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
 
     @GameTest(maxTicks = 50)
     public void configuredMovableWireIsPushedAndReconnects(GameTestHelper context) {
-        configureMovableWire();
+        configureMovableBlock(REDSTONE_WIRE_ID);
+        try {
+            context.setBlock(new BlockPos(1, 0, 2), Blocks.STONE);
+            context.setBlock(new BlockPos(1, 0, 1), Blocks.STONE);
+            context.setBlock(new BlockPos(1, 0, 0), Blocks.STONE);
+            context.setBlock(PISTON_POS, Blocks.PISTON);
+            context.setBlock(SOURCE_POS, Blocks.REDSTONE_WIRE);
+            context.setBlock(NEIGHBOR_POS, Blocks.REDSTONE_WIRE);
+            context.setBlock(new BlockPos(1, 2, 3), Blocks.REDSTONE_BLOCK);
 
-        // The wire has valid support at its source and destination. A second
-        // wire at x=3 provides a deterministic connection target after motion.
-        context.setBlock(new BlockPos(1, 0, 2), Blocks.STONE);
-        context.setBlock(new BlockPos(1, 0, 1), Blocks.STONE);
-        context.setBlock(new BlockPos(1, 0, 0), Blocks.STONE);
-        context.setBlock(new BlockPos(0, 1, 0), Blocks.PISTON.defaultBlockState()
-                .setValue(PistonBaseBlock.FACING, Direction.EAST));
-        context.setBlock(new BlockPos(1, 1, 0), Blocks.REDSTONE_WIRE);
-        context.setBlock(new BlockPos(3, 1, 0), Blocks.REDSTONE_WIRE);
-        context.setBlock(new BlockPos(0, 2, 0), Blocks.REDSTONE_BLOCK);
-
-        context.runAtTickTime(6, () -> {
-            try {
-                var destination = context.getBlockState(new BlockPos(1, 1, 1));
+            context.runAtTickTime(6, () -> {
+                var destination = context.getBlockState(DESTINATION_POS);
                 context.assertTrue(destination.is(Blocks.REDSTONE_WIRE),
                         "Configured movable redstone wire must reach the destination.");
-                context.assertTrue(!context.getBlockState(new BlockPos(1, 1, 2)).is(Blocks.REDSTONE_WIRE),
+                context.assertTrue(!context.getBlockState(SOURCE_POS).is(Blocks.REDSTONE_WIRE),
                         "The source must not retain a duplicate wire.");
-                context.assertTrue(context.getBlockState(new BlockPos(1, 1, 0)).is(Blocks.REDSTONE_WIRE),
-                        "The neighboring wire used as the connection target must remain present.");
-                context.assertTrue(destination.toString().contains("east=side"),
-                        "The moved wire must recalculate its east connection at the destination.");
+                context.assertTrue(context.getBlockState(NEIGHBOR_POS).is(Blocks.REDSTONE_WIRE),
+                        "The neighboring wire must remain present.");
+                context.assertTrue(destination.toString().contains("north=side"),
+                        "The moved wire must recalculate its north connection at the destination.");
                 context.succeed();
-            } finally {
-                clearRuntimeConfig();
-            }
-        });
+            });
+        } finally {
+            clearRuntimeConfig();
+        }
     }
 
     @GameTest(maxTicks = 50)
     public void configuredMovableRailRecalculatesItsConnection(GameTestHelper context) {
         configureMovableBlock(RAIL_ID);
+        try {
+            context.setBlock(new BlockPos(1, 0, 2), Blocks.STONE);
+            context.setBlock(new BlockPos(1, 0, 1), Blocks.STONE);
+            context.setBlock(new BlockPos(1, 0, 0), Blocks.STONE);
+            context.setBlock(PISTON_POS, Blocks.PISTON);
+            context.setBlock(SOURCE_POS, Blocks.RAIL);
+            context.setBlock(NEIGHBOR_POS, Blocks.RAIL);
+            context.setBlock(new BlockPos(1, 2, 3), Blocks.REDSTONE_BLOCK);
 
-        context.setBlock(new BlockPos(1, 0, 0), Blocks.STONE);
-        context.setBlock(new BlockPos(2, 0, 0), Blocks.STONE);
-        context.setBlock(new BlockPos(3, 0, 0), Blocks.STONE);
-        context.setBlock(new BlockPos(0, 1, 0), Blocks.PISTON.defaultBlockState()
-                .setValue(PistonBaseBlock.FACING, Direction.EAST));
-        context.setBlock(new BlockPos(1, 1, 0), Blocks.RAIL);
-        context.setBlock(new BlockPos(3, 1, 0), Blocks.RAIL);
-        context.setBlock(new BlockPos(1, 2, 3), Blocks.REDSTONE_BLOCK);
-
-        context.runAtTickTime(6, () -> {
-            try {
-                var movedRail = context.getBlockState(2, 1, 0);
+            context.runAtTickTime(6, () -> {
+                var movedRail = context.getBlockState(DESTINATION_POS);
                 context.assertTrue(movedRail.is(Blocks.RAIL),
                         "Configured movable rail must reach the destination.");
-                context.assertTrue(!context.getBlockState(1, 1, 0).is(Blocks.RAIL),
+                context.assertTrue(!context.getBlockState(SOURCE_POS).is(Blocks.RAIL),
                         "The rail source must not retain a duplicate.");
-                context.assertTrue(context.getBlockState(3, 1, 0).is(Blocks.RAIL),
+                context.assertTrue(context.getBlockState(NEIGHBOR_POS).is(Blocks.RAIL),
                         "The neighboring rail must remain present.");
                 context.assertTrue(movedRail.getValue(RailBlock.SHAPE) == RailShape.NORTH_SOUTH,
-                        "The moved rail must recalculate its east-west connection.");
+                        "The moved rail must recalculate its north-south connection.");
                 context.succeed();
-            } finally {
-                clearRuntimeConfig();
-            }
-        });
-    }
-
-    private static void configureMovableWire() {
-        configureMovableBlock(REDSTONE_WIRE_ID);
+            });
+        } finally {
+            clearRuntimeConfig();
+        }
     }
 
     private static void configureMovableBlock(String blockId) {
         RuntimeConfigCache.BlockSettings settings = new RuntimeConfigCache.BlockSettings(
-                blockId,
-                "MOVABLE",
-                "VANILLA",
-                1,
-                "VANILLA",
-                "OUTLINE",
-                3,
-                2,
-                "AUTO",
-                "AUTO",
-                Map.of(),
-                null
-        );
+                blockId, "MOVABLE", "VANILLA", 1, "VANILLA", "OUTLINE",
+                3, 2, "AUTO", "AUTO", Map.of(), null);
         writeRuntimeConfig(Map.of(blockId, settings));
     }
 
