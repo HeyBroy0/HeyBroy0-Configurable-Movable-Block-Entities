@@ -60,6 +60,17 @@ class PushCostCalculatorTest {
     }
 
     @Test
+    void longOverflowPromotesToBigIntegerWithoutChangingExactResult() {
+        PushCostCalculator.Accumulator costs = new PushCostCalculator.Accumulator(1);
+
+        assertTrue(costs.add(Integer.MAX_VALUE));
+        assertTrue(costs.add(Integer.MAX_VALUE));
+        assertTrue(costs.add(Integer.MAX_VALUE));
+        assertTrue(costs.add(1));
+        assertTrue(costs.isWithinCapacity());
+    }
+
+    @Test
     void emptyPushFitsAndNegativeCapacityIsRejected() {
         assertTrue(PushCostCalculator.isWithinCapacity(List.of(), 0));
         assertThrows(IllegalArgumentException.class,
