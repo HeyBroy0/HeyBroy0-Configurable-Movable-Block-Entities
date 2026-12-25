@@ -129,8 +129,14 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                 context.setBlock(new BlockPos(1, 2, 1), Blocks.REDSTONE_BLOCK));
 
         context.runAtTickTime(12, () -> {
-            context.assertTrue(context.getBlockState(railDestination).is(Blocks.RAIL),
-                        "The rail must remain at its destination while its support is moving.");
+            var actualRailDestination = context.getBlockState(railDestination);
+            context.assertTrue(actualRailDestination.is(Blocks.RAIL),
+                    "Rail destination=" + actualRailDestination
+                            + ", rail source=" + context.getBlockState(railSource)
+                            + ", slime source=" + context.getBlockState(slimeSource)
+                            + ", slime destination=" + context.getBlockState(slimeDestination)
+                            + ", rail piston=" + context.getBlockState(railPiston)
+                            + ", support piston=" + context.getBlockState(supportPiston));
                 context.assertTrue(context.getBlockState(slimeDestination).is(Blocks.SLIME_BLOCK),
                         "The separately moved slime support must reach the rail destination.");
                 context.assertTrue(!context.getBlockState(railSource).is(Blocks.RAIL),
