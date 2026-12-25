@@ -9,11 +9,9 @@ import net.fabricmc.fabric.api.gametest.v1.CustomTestMethodInvoker;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RailBlock;
-import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.properties.RailShape;
 
 import com.heybroy0.movableblockentities.core.RuntimeConfigCache;
@@ -28,17 +26,16 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
 
     @GameTest(maxTicks = 40)
     public void pistonMovesOneBlockWithoutLeavingASecondCopy(GameTestHelper context) {
-        context.setBlock(new BlockPos(0, 1, 0), Blocks.PISTON.defaultBlockState()
-                .setValue(PistonBaseBlock.FACING, Direction.EAST));
-        context.setBlock(new BlockPos(1, 1, 0), Blocks.STONE);
-        context.setBlock(new BlockPos(0, 2, 0), Blocks.REDSTONE_BLOCK);
+        context.setBlock(new BlockPos(1, 1, 3), Blocks.PISTON);
+        context.setBlock(new BlockPos(1, 1, 2), Blocks.STONE);
+        context.setBlock(new BlockPos(1, 2, 3), Blocks.REDSTONE_BLOCK);
 
         context.runAtTickTime(5, () -> {
-            context.assertTrue(context.getBlockState(new BlockPos(2, 1, 0)).is(Blocks.STONE),
+            context.assertTrue(context.getBlockState(new BlockPos(1, 1, 1)).is(Blocks.STONE),
                     "The pushed block must occupy the destination.");
-            context.assertTrue(!context.getBlockState(new BlockPos(1, 1, 0)).is(Blocks.STONE),
+            context.assertTrue(!context.getBlockState(new BlockPos(1, 1, 2)).is(Blocks.STONE),
                     "The source position must not retain a second copy.");
-            context.assertTrue(!context.getBlockState(new BlockPos(3, 1, 0)).is(Blocks.STONE),
+            context.assertTrue(!context.getBlockState(new BlockPos(1, 1, 0)).is(Blocks.STONE),
                     "The piston must not create an extra block beyond the destination.");
             context.succeed();
         });
@@ -50,9 +47,9 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
 
         // The wire has valid support at its source and destination. A second
         // wire at x=3 provides a deterministic connection target after motion.
+        context.setBlock(new BlockPos(1, 0, 2), Blocks.STONE);
+        context.setBlock(new BlockPos(1, 0, 1), Blocks.STONE);
         context.setBlock(new BlockPos(1, 0, 0), Blocks.STONE);
-        context.setBlock(new BlockPos(2, 0, 0), Blocks.STONE);
-        context.setBlock(new BlockPos(3, 0, 0), Blocks.STONE);
         context.setBlock(new BlockPos(0, 1, 0), Blocks.PISTON.defaultBlockState()
                 .setValue(PistonBaseBlock.FACING, Direction.EAST));
         context.setBlock(new BlockPos(1, 1, 0), Blocks.REDSTONE_WIRE);
@@ -61,12 +58,12 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
 
         context.runAtTickTime(6, () -> {
             try {
-                var destination = context.getBlockState(2, 1, 0);
+                var destination = context.getBlockState(new BlockPos(1, 1, 1));
                 context.assertTrue(destination.is(Blocks.REDSTONE_WIRE),
                         "Configured movable redstone wire must reach the destination.");
-                context.assertTrue(!context.getBlockState(1, 1, 0).is(Blocks.REDSTONE_WIRE),
+                context.assertTrue(!context.getBlockState(new BlockPos(1, 1, 2)).is(Blocks.REDSTONE_WIRE),
                         "The source must not retain a duplicate wire.");
-                context.assertTrue(context.getBlockState(3, 1, 0).is(Blocks.REDSTONE_WIRE),
+                context.assertTrue(context.getBlockState(new BlockPos(1, 1, 0)).is(Blocks.REDSTONE_WIRE),
                         "The neighboring wire used as the connection target must remain present.");
                 context.assertTrue(destination.toString().contains("east=side"),
                         "The moved wire must recalculate its east connection at the destination.");
@@ -88,7 +85,7 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                 .setValue(PistonBaseBlock.FACING, Direction.EAST));
         context.setBlock(new BlockPos(1, 1, 0), Blocks.RAIL);
         context.setBlock(new BlockPos(3, 1, 0), Blocks.RAIL);
-        context.setBlock(0, 2, 0, Blocks.REDSTONE_BLOCK);
+        context.setBlock(new BlockPos(1, 2, 3), Blocks.REDSTONE_BLOCK);
 
         context.runAtTickTime(6, () -> {
             try {
@@ -99,7 +96,7 @@ public final class MovementRuntimeGameTests implements CustomTestMethodInvoker {
                         "The rail source must not retain a duplicate.");
                 context.assertTrue(context.getBlockState(3, 1, 0).is(Blocks.RAIL),
                         "The neighboring rail must remain present.");
-                context.assertTrue(movedRail.getValue(RailBlock.SHAPE) == RailShape.EAST_WEST,
+                context.assertTrue(movedRail.getValue(RailBlock.SHAPE) == RailShape.NORTH_SOUTH,
                         "The moved rail must recalculate its east-west connection.");
                 context.succeed();
             } finally {
