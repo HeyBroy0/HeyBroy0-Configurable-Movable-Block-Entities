@@ -14,4 +14,5 @@ A block that requires a platform to survive may still survive after all movement
 Rendering during piston push events look normal for the piston and moving block within and past 64 blocks. (good)
 Joining a world during movement no longer gets stuck at "loading terrain..." (good)
 Ensure all data throughout any procedure or transition is recoverable or saved after closing a world (some tests conducted, looks good)
-Detected a minor slow down, see if we can optimize the code.
+
+Detected a slow down of ~2-3x during large Redstone machines, see if we can optimize the code further. Mod causes same slow down even in an all vanilla interaction.
