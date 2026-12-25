@@ -103,6 +103,9 @@ public final class MovementGroups {
 
         if (stack.isEmpty()) {
             OPERATIONS.remove();
+            if (level != null && !level.isClientSide()) {
+                completeAndRevalidate(level);
+            }
         }
     }
 
@@ -510,30 +513,45 @@ public final class MovementGroups {
             }
         }
 
-        List<PushMember> completedMembers = null;
+        completeAndRevalidate(level);
+    }
+
+    /**
+     * Finalize fully-landed groups only after nearby piston transactions have
+     * also landed. A different piston can still be moving a support block when
+     * this group reaches its destination; revalidating immediately would make
+     * rails, wires, and other support-dependent blocks drop before that support
+     * arrives.
+     */
+    private static void completeAndRevalidate(Level level) {
+        List<List<PushMember>> completedGroups = new ArrayList<>();
         synchronized (STATE_LOCK) {
-            Group group = member.group;
-            if (group.isFullyLanded()) {
-                group.completed = true;
-                Map<UUID, Group> groups = GROUPS.get(level);
-                if (groups != null) {
-                    groups.remove(group.id, group);
-                    if (groups.isEmpty()) {
-                        GROUPS.remove(level);
-                    }
+            Map<UUID, Group> groups = GROUPS.get(level);
+            if (groups == null || groups.isEmpty()) {
+                return;
+            }
+
+            for (Group candidate : new ArrayList<>(groups.values())) {
+                if (!candidate.isFullyLanded()
+                        || hasAdjacentUnlandedMember(candidate, groups.values())) {
+                    continue;
                 }
 
-                for (PushMember completed : group.members.values()) {
-                    removePreservation(level, completed);
+                candidate.completed = true;
+                groups.remove(candidate.id, candidate);
+                for (PushMember member : candidate.members.values()) {
+                    removePreservation(level, member);
                 }
-                completedMembers = new ArrayList<>(group.members.values());
-                group.clear();
+                completedGroups.add(new ArrayList<>(candidate.members.values()));
+                candidate.clear();
+            }
+
+            if (groups.isEmpty()) {
+                GROUPS.remove(level);
             }
         }
 
-        if (completedMembers != null) {
-            // All members have arrived. Only now release protection and notify
-            // neighbors so support checks see the complete structure.
+        for (List<PushMember> completedMembers : completedGroups) {
             for (PushMember completed : completedMembers) {
                 PistonMovingBlockEntity movingEntity = completed.movingEntity;
                 if (movingEntity != null) {
@@ -543,10 +561,6 @@ public final class MovementGroups {
 
                 BlockState landedState = level.getBlockState(completed.destination);
                 if (landedState.getBlock() == completed.expectedState.getBlock()) {
-                    // Re-run the landed block's own neighbour-shape checks only
-                    // after every group member has arrived and preservation has
-                    // been released. Merely notifying adjacent blocks does not
-                    // revalidate blocks such as carpet and doors themselves.
                     BlockState revalidated = Block.updateFromNeighbourShapes(
                             landedState, level, completed.destination
                     );
@@ -554,8 +568,6 @@ public final class MovementGroups {
                             landedState, revalidated, level, completed.destination, Block.UPDATE_ALL
                     );
 
-                    // Preserve the normal neighbour-change notification for
-                    // redstone and other blocks that observe this position.
                     BlockState afterRevalidation = level.getBlockState(completed.destination);
                     if (afterRevalidation.getBlock() == completed.expectedState.getBlock()) {
                         level.updateNeighborsAt(completed.destination, afterRevalidation.getBlock());
@@ -563,6 +575,33 @@ public final class MovementGroups {
                 }
             }
         }
+    }
+
+    private static boolean hasAdjacentUnlandedMember(Group completedGroup, Iterable<Group> groups) {
+        for (Group otherGroup : groups) {
+            if (otherGroup == completedGroup || otherGroup.completed) {
+                continue;
+            }
+
+            for (PushMember moving : otherGroup.members.values()) {
+                if (moving.landed) {
+                    continue;
+                }
+                for (PushMember landed : completedGroup.members.values()) {
+                    if (areAdjacentOrSame(landed.destination, moving.source)
+                            || areAdjacentOrSame(landed.destination, moving.destination)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean areAdjacentOrSame(BlockPos first, BlockPos second) {
+        return Math.abs(first.getX() - second.getX())
+                + Math.abs(first.getY() - second.getY())
+                + Math.abs(first.getZ() - second.getZ()) <= 1;
     }
 
     /** Persisted inside every moving-piston entity, including landed group members in its manifest. */
